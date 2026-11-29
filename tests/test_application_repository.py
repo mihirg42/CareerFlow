@@ -7,12 +7,12 @@ from app.schemas.application import (
 )
 
 from app.exceptions import ApplicationNotFoundError
-from app.repositories.application_repository import ApplicationRepository
+from app.repositories.application_repository import InMemoryApplicationRepository
 
 
 def test_repository_isolation(application_data):
-    repo1 = ApplicationRepository()
-    repo2 = ApplicationRepository()
+    repo1 = InMemoryApplicationRepository()
+    repo2 = InMemoryApplicationRepository()
 
     repo1.create(ApplicationCreate(**application_data))
 

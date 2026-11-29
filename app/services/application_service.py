@@ -4,11 +4,8 @@ from app.schemas.application import (
     ApplicationStatus,
 )
 
-from app.repositories.application_repository import (
-    ApplicationRepository,
-)
-
 from app.exceptions import InvalidStatusTransitionError
+from app.repositories.base import BaseApplicationRepository
 
 
 class ApplicationService:
@@ -36,7 +33,7 @@ class ApplicationService:
         ApplicationStatus.WITHDRAWN: set(),
     }
 
-    def __init__(self, repository: ApplicationRepository):
+    def __init__(self, repository: BaseApplicationRepository):
         self.repository = repository
 
     def get_all(self) -> list[dict]:

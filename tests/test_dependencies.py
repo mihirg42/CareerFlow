@@ -4,7 +4,7 @@ from app.main import app
 from app.dependencies import get_repository
 
 from app.repositories.application_repository import (
-    ApplicationRepository,
+    InMemoryApplicationRepository,
 )
 
 from app.services.application_service import (
@@ -40,8 +40,8 @@ def test_services_with_shared_repository(repository, application_data):
 # Test 3: Verify isolated repository state
 def test_services_with_separate_repositories(application_data):
 
-    repo1 = ApplicationRepository()
-    repo2 = ApplicationRepository()
+    repo1 = InMemoryApplicationRepository()
+    repo2 = InMemoryApplicationRepository()
 
     service1 = ApplicationService(repository=repo1)
     service2 = ApplicationService(repository=repo2)

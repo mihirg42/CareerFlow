@@ -4,8 +4,8 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.services.application_service import ApplicationService
-from app.repositories.application_repository import ApplicationRepository
-from app.routers import applications as application_router
+from app.repositories.base import BaseApplicationRepository
+from app.repositories.application_repository import InMemoryApplicationRepository
 from app.dependencies import get_repository, get_service
 
 # conftest.py is a special local plugin file in pytest used to share fixtures, hooks, and configuration across multiple test files without needing explicit imports.
@@ -13,23 +13,23 @@ from app.dependencies import get_repository, get_service
 
 
 @pytest.fixture
-def repository() -> ApplicationRepository:
-    return ApplicationRepository()
+def repository() -> BaseApplicationRepository:
+    return InMemoryApplicationRepository()
 
 
 @pytest.fixture
-def service(repository: ApplicationRepository) -> ApplicationService:
+def service(repository: BaseApplicationRepository) -> ApplicationService:
     return get_service(repository)
 
 
 @pytest.fixture
-def client(repository: ApplicationRepository):
+def client(repository: BaseApplicationRepository):
     app.dependency_overrides[get_repository] = lambda: repository
     try:
         with TestClient(app) as test_client:
             yield test_client
     finally:
-        app.dependency_overrides.clear()
+        app.dependency_overrides.pop(get_repository, None)
 
 
 @pytest.fixture
