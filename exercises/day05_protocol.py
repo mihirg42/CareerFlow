@@ -15,9 +15,9 @@ class SMSSender:
         return "SMS sent!"
 
 
-def fun(sender: NotificationSender) -> None:
+def send_notification(sender: NotificationSender) -> None:
     print(sender.send())
 
 
-fun(EmailSender())
-fun(SMSSender())
+send_notification(EmailSender())
+send_notification(SMSSender())

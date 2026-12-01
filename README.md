@@ -38,6 +38,7 @@ Learning Engineering curriculum.
 | pytest-cov | Code coverage measurement             |
 | HTTPX      | HTTP integration testing              |
 | uv         | Dependency and environment management |
+| PostgreSQL | Relational schema and standalone SQL scripts |
 
 ## Project Structure
 
@@ -56,6 +57,11 @@ Learning Engineering curriculum.
     │   └── repositories/
     │       ├── base.py
     │       └── application_repository.py
+    ├── database/
+    │   ├── schema.sql
+    │   ├── seed.sql
+    │   ├── queries.sql
+    │   └── constraint_tests.sql
     ├── exercises/
     │   └── day05_protocol.py
     ├── tests/
@@ -106,6 +112,50 @@ The application will be available at:
 - API: http://127.0.0.1:8000
 - Swagger UI: http://127.0.0.1:8000/docs
 - ReDoc: http://127.0.0.1:8000/redoc
+
+## PostgreSQL Setup (Day 6)
+
+Start a local PostgreSQL server and make sure `createdb` and `psql`
+are available. From the repository root, use a PostgreSQL role that
+can create databases and run the scripts against a fresh database.
+
+```bash
+createdb careerflow
+psql -X -v ON_ERROR_STOP=1 -d careerflow -f database/schema.sql
+psql -X -v ON_ERROR_STOP=1 -d careerflow -f database/seed.sql
+psql -X -v ON_ERROR_STOP=1 -d careerflow -f database/queries.sql
+psql -X -v ON_ERROR_STOP=1 -d careerflow -f database/constraint_tests.sql
+```
+
+| Script | Purpose |
+| --- | --- |
+| `database/schema.sql` | Creates the application status enum, four tables, and their constraints. |
+| `database/seed.sql` | Loads sample users, companies, applications, and status history. |
+| `database/queries.sql` | Demonstrates joins and grouped counts for applications, users, and companies. |
+| `database/constraint_tests.sql` | Prints detailed results and a pass/fail summary, then rolls back the test data changes. |
+
+### Database Schema
+
+| Table | Purpose and relationships | Seed rows |
+| --- | --- | ---: |
+| `users` | User records with a unique email address. | 3 |
+| `companies` | Company records with a name and optional website. | 5 |
+| `applications` | Job applications, each linked to one user and one company. The status defaults to `APPLIED`. | 20 |
+| `application_status_history` | Status history for an application, with an optional previous status, a required new status, and a change timestamp. | 45 |
+
+The application foreign keys use `ON DELETE RESTRICT`, so a user or
+company with linked applications cannot be deleted. The history foreign
+key uses `ON DELETE CASCADE`, so deleting an application also deletes
+its status history.
+
+The schema uses `TIMESTAMPTZ` for audit timestamps. The schema and seed
+scripts set their PostgreSQL sessions to Indian Standard Time
+(`Asia/Kolkata`, UTC+05:30). To display timestamps in IST in a separate
+`psql` session, run `SET TIME ZONE 'Asia/Kolkata';` in that session.
+
+The FastAPI application still uses `InMemoryApplicationRepository`.
+The SQL scripts run independently of the API. Seeded rows are available
+in PostgreSQL, and API changes stay in memory until the process restarts.
 
 ## API Endpoints
 
@@ -596,6 +646,12 @@ These results represent reported statement coverage,
 not exhaustive branch coverage or proof that the
 application is bug-free.
 
+### Day 6 Verification
+
+- PostgreSQL constraint tests: 11 of 11 passed in the user-confirmed run.
+- Python suite: 133 tests passed with 100% statement coverage for the
+  `app` package in the reported local run.
+
 ## Development Milestones
 
 | Day | Milestone                                       | Passing Tests |
@@ -603,6 +659,7 @@ application is bug-free.
 | 3   | Layered architecture and business logic         |           123 |
 | 4   | Dependency injection and dependency lifetimes   |           128 |
 | 5   | Repository abstraction and dependency inversion |           133 |
+| 6   | PostgreSQL schema, seed data, and constraint tests | 133 Python + 11 SQL |
 
 ## Current Limitations
 
@@ -611,7 +668,7 @@ application is bug-free.
 - Authentication and authorization are not implemented.
 - Concurrent updates are not protected by transactions
   or locks.
-- Database persistence is not implemented.
+- The API has no PostgreSQL-backed repository yet.
 - Pagination, filtering, sorting, and search are not
   implemented.
 - The repository contract still uses Pydantic schemas
@@ -619,8 +676,8 @@ application is bug-free.
 
 ## Planned Improvements
 
-- PostgreSQL integration
-- Relational database design
+- PostgreSQL integration with the API
+- Extend the relational database design as persistence requirements grow
 - SQLAlchemy ORM
 - Alembic database migrations
 - Database transactions
