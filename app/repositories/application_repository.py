@@ -41,19 +41,12 @@ class InMemoryApplicationRepository(BaseApplicationRepository):
     def update(self, app_id: int, app1: ApplicationUpdate) -> dict:
         if app_id in self._applications:
             app = dict(self._applications.get(app_id))
-            app2 = app1.model_dump()
-            app.update(app2)
+            app.update(app1.model_dump())
             now = datetime.now(self.IST)
             app["updated_at"] = now
 
             self._applications[app_id] = app
             return app.copy()
-        else:
-            raise ApplicationNotFoundError(f"Application with ID {app_id} not found")
-
-    def delete(self, app_id: int) -> None:
-        if app_id in self._applications:
-            self._applications.pop(app_id, None)
         else:
             raise ApplicationNotFoundError(f"Application with ID {app_id} not found")
 
@@ -63,5 +56,11 @@ class InMemoryApplicationRepository(BaseApplicationRepository):
             now = datetime.now(self.IST)
             self._applications[app_id]["updated_at"] = now
             return self._applications[app_id].copy()
+        else:
+            raise ApplicationNotFoundError(f"Application with ID {app_id} not found")
+
+    def delete(self, app_id: int) -> None:
+        if app_id in self._applications:
+            self._applications.pop(app_id, None)
         else:
             raise ApplicationNotFoundError(f"Application with ID {app_id} not found")

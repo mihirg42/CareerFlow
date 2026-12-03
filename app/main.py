@@ -1,5 +1,9 @@
 from fastapi import FastAPI
 from app.routers.applications import router
+from app.routers.interviews import (
+    router as interview_router,
+    router1 as application_interview_router,
+)
 
 app = FastAPI(
     title="CareerFlow",
@@ -8,6 +12,8 @@ app = FastAPI(
 )
 
 app.include_router(router)
+app.include_router(interview_router)
+app.include_router(application_interview_router)
 
 
 @app.get("/health", tags=["Health"])

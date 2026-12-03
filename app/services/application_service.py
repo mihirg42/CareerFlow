@@ -4,8 +4,8 @@ from app.schemas.application import (
     ApplicationStatus,
 )
 
-from app.exceptions import InvalidStatusTransitionError
-from app.repositories.base import BaseApplicationRepository
+from app.exceptions import InvalidApplicationStatusTransitionError
+from app.repositories.base import BaseApplicationRepository, BaseInterviewRepository
 
 
 class ApplicationService:
@@ -33,8 +33,13 @@ class ApplicationService:
         ApplicationStatus.WITHDRAWN: set(),
     }
 
-    def __init__(self, repository: BaseApplicationRepository):
+    def __init__(
+        self,
+        repository: BaseApplicationRepository,
+        interview_repository: BaseInterviewRepository,
+    ):
         self.repository = repository
+        self.interview_repository = interview_repository
 
     def get_all(self) -> list[dict]:
         return self.repository.get_all()
@@ -68,6 +73,8 @@ class ApplicationService:
         return self.repository.update_status(app_id, status)
 
     def delete(self, app_id: int) -> None:
+        self.repository.get_by_id(app_id)
+        self.interview_repository.delete_by_application_id(app_id)
         self.repository.delete(app_id)
 
     def _validate_status_transition(
@@ -80,7 +87,7 @@ class ApplicationService:
             return
 
         if new_status not in self.ALLOWED_TRANSITIONS[current_status]:
-            raise InvalidStatusTransitionError(
+            raise InvalidApplicationStatusTransitionError(
                 f"Cannot change application status from "
                 f"{current_status.value} to {new_status.value}"
             )

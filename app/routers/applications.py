@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException, status, Depends
 from typing import Annotated
-from app.dependencies import get_service
+from app.dependencies import get_app_service
 
 from app.schemas.application import (
     ApplicationCreate,
@@ -13,12 +13,12 @@ from app.services.application_service import ApplicationService
 
 from app.exceptions import (
     ApplicationNotFoundError,
-    InvalidStatusTransitionError,
+    InvalidApplicationStatusTransitionError,
 )
 
 router = APIRouter(prefix="/applications", tags=["Applications"])
 
-ServiceDep = Annotated[ApplicationService, Depends(get_service)]
+ServiceDep = Annotated[ApplicationService, Depends(get_app_service)]
 
 
 @router.get("", response_model=list[ApplicationResponse])
@@ -57,7 +57,7 @@ def update_application(
     except ApplicationNotFoundError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
 
-    except InvalidStatusTransitionError as e:
+    except InvalidApplicationStatusTransitionError as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
 
 
@@ -73,7 +73,7 @@ def update_application_status(
     except ApplicationNotFoundError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
 
-    except InvalidStatusTransitionError as e:
+    except InvalidApplicationStatusTransitionError as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
 
 

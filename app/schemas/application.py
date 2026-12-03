@@ -29,8 +29,7 @@ class ApplicationBase(BaseModel):
         return value.strip()
 
 
-class ApplicationCreate(ApplicationBase):
-    pass
+class ApplicationCreate(ApplicationBase): ...
 
 
 class ApplicationUpdate(ApplicationBase):

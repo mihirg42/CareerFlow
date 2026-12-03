@@ -8,7 +8,10 @@ from app.repositories.application_repository import (
     InMemoryApplicationRepository,
 )
 from app.services.application_service import ApplicationService
-from app.dependencies import get_repository
+from app.dependencies import get_app_repository, get_int_repository
+from app.repositories.interview_repository import (
+    InMemoryInterviewRepository,
+)
 from app.main import app
 from app.exceptions import ApplicationNotFoundError
 from fastapi.testclient import TestClient
@@ -108,8 +111,8 @@ def test_concrete_repository_implementation():
 
 def test_service_with_fake_repository(application_data):
     repository = FakeApplicationRepository()
-
-    service = ApplicationService(repository)
+    interview_repository = InMemoryInterviewRepository()
+    service = ApplicationService(repository, interview_repository)
 
     created = service.create(ApplicationCreate(**application_data))
 
@@ -132,8 +135,11 @@ def test_service_with_fake_repository(application_data):
 
 def test_fake_repository_dependency_override(application_data):
     fake_repository = FakeApplicationRepository()
+    interview_repository = InMemoryInterviewRepository()
 
-    app.dependency_overrides[get_repository] = lambda: fake_repository
+    app.dependency_overrides[get_app_repository] = lambda: fake_repository
+
+    app.dependency_overrides[get_int_repository] = lambda: interview_repository
 
     try:
         with TestClient(app) as client:
@@ -158,4 +164,4 @@ def test_fake_repository_dependency_override(application_data):
             )
 
     finally:
-        app.dependency_overrides.pop(get_repository, None)
+        app.dependency_overrides.pop(get_app_repository, None)

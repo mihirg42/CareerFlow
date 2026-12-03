@@ -1,11 +1,12 @@
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.dependencies import get_repository
+from app.dependencies import get_app_repository
 
 from app.repositories.application_repository import (
     InMemoryApplicationRepository,
 )
+from app.repositories.interview_repository import InMemoryInterviewRepository
 
 from app.services.application_service import (
     ApplicationService,
@@ -15,18 +16,22 @@ from app.schemas.application import ApplicationCreate
 
 
 # Test 1: Verify constructor dependency injection
-def test_service_uses_injected_repository(repository):
+def test_service_uses_injected_repository(app_repository, int_repository):
 
-    service = ApplicationService(repository=repository)
+    service = ApplicationService(
+        repository=app_repository, interview_repository=int_repository
+    )
 
-    assert service.repository is repository
+    assert service.repository is app_repository
 
 
 # Test 2: Verify shared repository state
-def test_services_with_shared_repository(repository, application_data):
+def test_services_with_shared_repository(
+    app_repository, application_data, int_repository
+):
 
-    service1 = ApplicationService(repository=repository)
-    service2 = ApplicationService(repository=repository)
+    service1 = ApplicationService(app_repository, int_repository)
+    service2 = ApplicationService(app_repository, int_repository)
 
     created = service1.create(ApplicationCreate(**application_data))
 
@@ -43,8 +48,11 @@ def test_services_with_separate_repositories(application_data):
     repo1 = InMemoryApplicationRepository()
     repo2 = InMemoryApplicationRepository()
 
-    service1 = ApplicationService(repository=repo1)
-    service2 = ApplicationService(repository=repo2)
+    int_repo1 = InMemoryInterviewRepository()
+    int_repo2 = InMemoryInterviewRepository()
+
+    service1 = ApplicationService(repo1, int_repo1)
+    service2 = ApplicationService(repo2, int_repo2)
 
     service1.create(ApplicationCreate(**application_data))
 
@@ -58,7 +66,7 @@ def test_repository_persists_across_requests(application_data):
 
     assert app.dependency_overrides == {}
 
-    assert get_repository() is get_repository()
+    assert get_app_repository() is get_app_repository()
 
     with TestClient(app) as real_client:
 
@@ -76,16 +84,16 @@ def test_repository_persists_across_requests(application_data):
             assert response.json() == created
 
         finally:
-            get_repository().delete(app_id)
+            get_app_repository().delete(app_id)
 
 
 # Test 5: Verify FastAPI dependency substitution
-def test_repository_dependency_override(client, repository, application_data):
+def test_repository_dependency_override(client, app_repository, application_data):
 
-    original_repository = get_repository()
+    original_repository = get_app_repository()
     original_state = original_repository.get_all()
 
-    assert repository is not original_repository
+    assert app_repository is not original_repository
 
     response = client.post("/applications", json=application_data)
 
@@ -93,7 +101,7 @@ def test_repository_dependency_override(client, repository, application_data):
 
     created = response.json()
 
-    stored = repository.get_by_id(created["id"])
+    stored = app_repository.get_by_id(created["id"])
 
     assert stored["id"] == created["id"]
     assert stored["company_name"] == created["company_name"]

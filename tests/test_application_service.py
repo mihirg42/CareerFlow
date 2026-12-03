@@ -8,7 +8,7 @@ from app.schemas.application import (
 
 from app.exceptions import (
     ApplicationNotFoundError,
-    InvalidStatusTransitionError,
+    InvalidApplicationStatusTransitionError,
 )
 
 from app.services.application_service import ApplicationService
@@ -81,7 +81,7 @@ def test_status_transitions(service, application_data, current, target):
         assert service.get_by_id(app_id)["status"] == target
 
     else:
-        with pytest.raises(InvalidStatusTransitionError):
+        with pytest.raises(InvalidApplicationStatusTransitionError):
             service.update_status(app_id, target)
 
         assert service.get_by_id(app_id) == app
@@ -107,7 +107,7 @@ def test_put_status_transitions(service, application_data, current, target):
         assert result["company_name"] == "Updated Company"
 
     else:
-        with pytest.raises(InvalidStatusTransitionError):
+        with pytest.raises(InvalidApplicationStatusTransitionError):
             service.update(app_id, update)
 
         assert service.get_by_id(app_id) == app

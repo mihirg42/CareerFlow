@@ -20,43 +20,43 @@ def test_repository_isolation(application_data):
     assert repo2.get_all() == []
 
 
-def test_create_returns_copy(repository, application_data):
-    result = repository.create(ApplicationCreate(**application_data))
+def test_create_returns_copy(app_repository, application_data):
+    result = app_repository.create(ApplicationCreate(**application_data))
 
     result["company_name"] = "Modified Company"
 
-    saved = repository.get_by_id(result["id"])
+    saved = app_repository.get_by_id(result["id"])
 
     assert saved["company_name"] == "Microsoft"
 
 
-def test_get_by_id_returns_copy(repository, application_data):
-    result = repository.create(ApplicationCreate(**application_data))
+def test_get_by_id_returns_copy(app_repository, application_data):
+    result = app_repository.create(ApplicationCreate(**application_data))
 
     app_id = result["id"]
 
-    retrieved = repository.get_by_id(app_id)
+    retrieved = app_repository.get_by_id(app_id)
     retrieved["company_name"] = "Modified Company"
 
-    assert repository.get_by_id(app_id)["company_name"] == "Microsoft"
+    assert app_repository.get_by_id(app_id)["company_name"] == "Microsoft"
 
 
-def test_get_all_returns_copies(repository, application_data):
-    result = repository.create(ApplicationCreate(**application_data))
+def test_get_all_returns_copies(app_repository, application_data):
+    result = app_repository.create(ApplicationCreate(**application_data))
 
-    applications = repository.get_all()
+    applications = app_repository.get_all()
 
     applications[0]["company_name"] = "Modified Company"
     applications.clear()
 
-    saved = repository.get_by_id(result["id"])
+    saved = app_repository.get_by_id(result["id"])
 
     assert saved["company_name"] == "Microsoft"
-    assert len(repository.get_all()) == 1
+    assert len(app_repository.get_all()) == 1
 
 
-def test_update_returns_copy(repository, application_data):
-    result = repository.create(ApplicationCreate(**application_data))
+def test_update_returns_copy(app_repository, application_data):
+    result = app_repository.create(ApplicationCreate(**application_data))
 
     app_id = result["id"]
 
@@ -68,46 +68,46 @@ def test_update_returns_copy(repository, application_data):
         }
     )
 
-    updated = repository.update(app_id, update)
+    updated = app_repository.update(app_id, update)
 
     assert updated["company_name"] == "Google"
 
     updated["company_name"] = "Modified Company"
 
-    assert repository.get_by_id(app_id)["company_name"] == "Google"
+    assert app_repository.get_by_id(app_id)["company_name"] == "Google"
 
 
-def test_update_status_returns_copy(repository, application_data):
-    result = repository.create(ApplicationCreate(**application_data))
+def test_update_status_returns_copy(app_repository, application_data):
+    result = app_repository.create(ApplicationCreate(**application_data))
 
     app_id = result["id"]
 
-    updated = repository.update_status(app_id, ApplicationStatus.SHORTLISTED)
+    updated = app_repository.update_status(app_id, ApplicationStatus.SHORTLISTED)
 
     assert updated["status"] == ApplicationStatus.SHORTLISTED
 
     updated["status"] = ApplicationStatus.REJECTED
 
-    assert repository.get_by_id(app_id)["status"] == ApplicationStatus.SHORTLISTED
+    assert app_repository.get_by_id(app_id)["status"] == ApplicationStatus.SHORTLISTED
 
 
-def test_repository_get_missing(repository):
+def test_repository_get_missing(app_repository):
     with pytest.raises(ApplicationNotFoundError):
-        repository.get_by_id(999)
+        app_repository.get_by_id(999)
 
 
-def test_repository_update_missing(repository, application_data):
+def test_repository_update_missing(app_repository, application_data):
     update = ApplicationUpdate(**application_data, status=ApplicationStatus.APPLIED)
 
     with pytest.raises(ApplicationNotFoundError):
-        repository.update(999, update)
+        app_repository.update(999, update)
 
 
-def test_repository_delete_missing(repository):
+def test_repository_delete_missing(app_repository):
     with pytest.raises(ApplicationNotFoundError):
-        repository.delete(999)
+        app_repository.delete(999)
 
 
-def test_repository_patch_missing(repository):
+def test_repository_patch_missing(app_repository):
     with pytest.raises(ApplicationNotFoundError):
-        repository.update_status(999, ApplicationStatus.SHORTLISTED)
+        app_repository.update_status(999, ApplicationStatus.SHORTLISTED)

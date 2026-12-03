@@ -91,7 +91,7 @@ CREATE TABLE applications (
         ON DELETE RESTRICT,
 
     CONSTRAINT chk_applications_job_title
-        CHECK (LENGTH(TRIM(job_title)) > 0),
+        CHECK (job_title ~ '[^[:space:]]'),
 
     CONSTRAINT chk_applications_salary
         CHECK (salary_expected >= 0)

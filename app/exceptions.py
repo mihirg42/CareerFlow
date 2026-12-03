@@ -1,6 +1,22 @@
-class ApplicationNotFoundError(Exception):
-    pass
+class ApplicationNotFoundError(Exception): ...
 
 
-class InvalidStatusTransitionError(Exception):
-    pass
+class InvalidStatusTransitionError(Exception): ...
+
+
+class InvalidApplicationStatusTransitionError(InvalidStatusTransitionError): ...
+
+
+class InvalidInterviewStatusTransitionError(InvalidStatusTransitionError): ...
+
+
+class InterviewNotFoundError(Exception): ...
+
+
+class ApplicationNotEligibleForInterviewError(Exception): ...
+
+
+class DuplicateInterviewRoundError(Exception): ...
+
+
+class InvalidInterviewScheduleError(Exception): ...
