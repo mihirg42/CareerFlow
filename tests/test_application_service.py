@@ -67,30 +67,30 @@ def create_application_at_status(service, application_data, target_status):
 
 @pytest.mark.parametrize("current", list(ApplicationStatus))
 @pytest.mark.parametrize("target", list(ApplicationStatus))
-def test_status_transitions(service, application_data, current, target):
-    app = create_application_at_status(service, application_data, current.value)
+def test_status_transitions(app_service, application_data, current, target):
+    app = create_application_at_status(app_service, application_data, current.value)
 
     app_id = app["id"]
 
     allowed = current == target or target.value in ALLOWED_TRANSITIONS[current.value]
 
     if allowed:
-        result = service.update_status(app_id, target)
+        result = app_service.update_status(app_id, target)
 
         assert result["status"] == target
-        assert service.get_by_id(app_id)["status"] == target
+        assert app_service.get_by_id(app_id)["status"] == target
 
     else:
         with pytest.raises(InvalidApplicationStatusTransitionError):
-            service.update_status(app_id, target)
+            app_service.update_status(app_id, target)
 
-        assert service.get_by_id(app_id) == app
+        assert app_service.get_by_id(app_id) == app
 
 
 @pytest.mark.parametrize("current", list(ApplicationStatus))
 @pytest.mark.parametrize("target", list(ApplicationStatus))
-def test_put_status_transitions(service, application_data, current, target):
-    app = create_application_at_status(service, application_data, current.value)
+def test_put_status_transitions(app_service, application_data, current, target):
+    app = create_application_at_status(app_service, application_data, current.value)
 
     app_id = app["id"]
 
@@ -101,62 +101,62 @@ def test_put_status_transitions(service, application_data, current, target):
     allowed = current == target or target.value in ALLOWED_TRANSITIONS[current.value]
 
     if allowed:
-        result = service.update(app_id, update)
+        result = app_service.update(app_id, update)
 
         assert result["status"] == target
         assert result["company_name"] == "Updated Company"
 
     else:
         with pytest.raises(InvalidApplicationStatusTransitionError):
-            service.update(app_id, update)
+            app_service.update(app_id, update)
 
-        assert service.get_by_id(app_id) == app
+        assert app_service.get_by_id(app_id) == app
 
 
-def test_service_create(service, application_data):
-    result = service.create(ApplicationCreate(**application_data))
+def test_service_create(app_service, application_data):
+    result = app_service.create(ApplicationCreate(**application_data))
 
     assert result["id"] == 1
     assert result["company_name"] == "Microsoft"
     assert result["status"] == ApplicationStatus.APPLIED
 
 
-def test_service_get_all(service, application_data):
-    service.create(ApplicationCreate(**application_data))
-    service.create(ApplicationCreate(**application_data))
+def test_service_get_all(app_service, application_data):
+    app_service.create(ApplicationCreate(**application_data))
+    app_service.create(ApplicationCreate(**application_data))
 
-    result = service.get_all()
+    result = app_service.get_all()
 
     assert len(result) == 2
     assert {app["id"] for app in result} == {1, 2}
 
 
-def test_service_missing_application(service):
+def test_service_missing_application(app_service):
     with pytest.raises(ApplicationNotFoundError):
-        service.get_by_id(999)
+        app_service.get_by_id(999)
 
 
-def test_service_update_missing_application(service, application_data):
+def test_service_update_missing_application(app_service, application_data):
     update = ApplicationUpdate(**application_data, status=ApplicationStatus.APPLIED)
 
     with pytest.raises(ApplicationNotFoundError):
-        service.update(999, update)
+        app_service.update(999, update)
 
 
-def test_service_patch_missing_application(service):
+def test_service_patch_missing_application(app_service):
     with pytest.raises(ApplicationNotFoundError):
-        service.update_status(999, ApplicationStatus.SHORTLISTED)
+        app_service.update_status(999, ApplicationStatus.SHORTLISTED)
 
 
-def test_service_delete_missing_application(service):
+def test_service_delete_missing_application(app_service):
     with pytest.raises(ApplicationNotFoundError):
-        service.delete(999)
+        app_service.delete(999)
 
 
-def test_service_delete(service, application_data):
-    app = service.create(ApplicationCreate(**application_data))
+def test_service_delete(app_service, application_data):
+    app = app_service.create(ApplicationCreate(**application_data))
 
-    service.delete(app["id"])
+    app_service.delete(app["id"])
 
     with pytest.raises(ApplicationNotFoundError):
-        service.get_by_id(app["id"])
+        app_service.get_by_id(app["id"])

@@ -165,3 +165,4 @@ def test_fake_repository_dependency_override(application_data):
 
     finally:
         app.dependency_overrides.pop(get_app_repository, None)
+        app.dependency_overrides.pop(get_int_repository, None)
