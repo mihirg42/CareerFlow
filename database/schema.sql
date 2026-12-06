@@ -38,7 +38,8 @@ CREATE TABLE companies (
     website TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT chk_companies_name CHECK (LENGTH(TRIM(name)) > 0)
+    CONSTRAINT chk_companies_name CHECK (LENGTH(TRIM(name)) > 0),
+    CONSTRAINT uq_companies_name UNIQUE (name)
 );
 
 -- =============================================

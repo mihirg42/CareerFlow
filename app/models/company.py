@@ -5,6 +5,7 @@ from sqlalchemy import (
     Text,
     String,
     CheckConstraint,
+    UniqueConstraint,
     DateTime,
     Identity,
     text,
@@ -16,16 +17,37 @@ from app.models.base import Base
 
 class Company(Base):
     __tablename__ = "companies"
+
     __table_args__ = (
-        CheckConstraint("LENGTH(TRIM(name)) > 0", name="chk_companies_name"),
+        CheckConstraint(
+            "LENGTH(TRIM(name)) > 0",
+            name="chk_companies_name",
+        ),
+        UniqueConstraint(
+            "name",
+            name="uq_companies_name",
+        ),
     )
 
-    id: Mapped[int] = mapped_column(Integer, Identity(always=True), primary_key=True)
-    name: Mapped[str] = mapped_column(String(255), nullable=False)
-    website: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
+    id: Mapped[int] = mapped_column(
+        Integer,
+        Identity(always=True),
+        primary_key=True,
     )
+
+    name: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False,
+    )
+
+    website: Mapped[str | None] = mapped_column(Text)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

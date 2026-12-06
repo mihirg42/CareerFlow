@@ -1,0 +1,222 @@
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+from sqlalchemy.dialects.postgresql import insert
+
+from app.models.application import Application
+from app.models.company import Company
+from app.models.application_status_history import ApplicationStatusHistory
+
+from app.repositories.base import BaseApplicationRepository
+
+from app.schemas.application import (
+    ApplicationCreate,
+    ApplicationUpdate,
+    ApplicationStatus,
+)
+
+from app.exceptions import ApplicationNotFoundError
+
+
+class PostgresApplicationRepository(BaseApplicationRepository):
+
+    IST = ZoneInfo("Asia/Kolkata")
+
+    def __init__(self, db: Session, user_id: int):
+        self.db = db
+        self.user_id = user_id
+
+    def _get_model(self, app_id: int) -> Application:
+        stmt = select(Application).where(
+            Application.id == app_id,
+            Application.user_id == self.user_id,
+        )
+
+        application = self.db.scalars(stmt).one_or_none()
+
+        if application is None:
+            raise ApplicationNotFoundError(f"Application with ID {app_id} not found")
+
+        return application
+
+    def _get_or_create_company(self, company_name: str) -> Company:
+        stmt = (
+            insert(Company)
+            .values(name=company_name)
+            .on_conflict_do_nothing(constraint="uq_companies_name")
+            .returning(Company)
+        )
+
+        company = self.db.scalars(stmt).one_or_none()
+
+        if company is not None:
+            return company
+
+        stmt = select(Company).where(Company.name == company_name)
+
+        return self.db.scalars(stmt).one()
+
+    def _prepare_data(
+        self,
+        application_data: ApplicationCreate | ApplicationUpdate,
+    ) -> dict:
+        data = application_data.model_dump()
+
+        company_name = data.pop("company_name")
+
+        company = self._get_or_create_company(company_name)
+
+        data["company_id"] = company.id
+
+        if data["job_url"] is not None:
+            data["job_url"] = str(data["job_url"])
+
+        return data
+
+    def _to_dict(
+        self,
+        application: Application,
+        company_name: str,
+    ) -> dict:
+        return {
+            "id": application.id,
+            "company_name": company_name,
+            "job_title": application.job_title,
+            "job_url": application.job_url,
+            "status": application.status,
+            "applied_date": application.applied_date,
+            "salary_expected": application.salary_expected,
+            "notes": application.notes,
+            "created_at": application.created_at.astimezone(self.IST),
+            "updated_at": application.updated_at.astimezone(self.IST),
+        }
+
+    def _to_dict_with_company(
+        self,
+        application: Application,
+    ) -> dict:
+        company = self.db.get(Company, application.company_id)
+
+        if company is None:
+            raise RuntimeError(f"Company with ID {application.company_id} not found")
+
+        return self._to_dict(application, company.name)
+
+    def _record_status_change(
+        self,
+        app_id: int,
+        old_status: ApplicationStatus | None,
+        new_status: ApplicationStatus,
+    ) -> None:
+        if old_status == new_status:
+            return
+
+        history = ApplicationStatusHistory(
+            application_id=app_id,
+            old_status=old_status,
+            new_status=new_status,
+        )
+
+        self.db.add(history)
+        self.db.flush()
+
+    def get_all(self) -> list[dict]:
+        stmt = (
+            select(Application, Company.name)
+            .join(
+                Company,
+                Application.company_id == Company.id,
+            )
+            .where(Application.user_id == self.user_id)
+            .order_by(Application.id)
+        )
+
+        rows = self.db.execute(stmt).all()
+
+        return [
+            self._to_dict(application, company_name)
+            for application, company_name in rows
+        ]
+
+    def get_by_id(self, app_id: int) -> dict:
+        application = self._get_model(app_id)
+
+        return self._to_dict_with_company(application)
+
+    def create(self, app1: ApplicationCreate) -> dict:
+        data = self._prepare_data(app1)
+
+        application = Application(
+            user_id=self.user_id,
+            **data,
+        )
+
+        self.db.add(application)
+        self.db.flush()
+        self.db.refresh(application)
+
+        self._record_status_change(
+            application.id,
+            None,
+            application.status,
+        )
+
+        return self._to_dict_with_company(application)
+
+    def update(
+        self,
+        app_id: int,
+        app1: ApplicationUpdate,
+    ) -> dict:
+        application = self._get_model(app_id)
+
+        old_status = application.status
+
+        data = self._prepare_data(app1)
+
+        for key, value in data.items():
+            setattr(application, key, value)
+
+        application.updated_at = datetime.now(self.IST)
+
+        self.db.flush()
+        self.db.refresh(application)
+
+        self._record_status_change(
+            application.id,
+            old_status,
+            application.status,
+        )
+
+        return self._to_dict_with_company(application)
+
+    def update_status(
+        self,
+        app_id: int,
+        status: ApplicationStatus,
+    ) -> dict:
+        application = self._get_model(app_id)
+
+        old_status = application.status
+
+        application.status = status
+        application.updated_at = datetime.now(self.IST)
+
+        self.db.flush()
+        self.db.refresh(application)
+
+        self._record_status_change(
+            application.id,
+            old_status,
+            application.status,
+        )
+
+        return self._to_dict_with_company(application)
+
+    def delete(self, app_id: int) -> None:
+        application = self._get_model(app_id)
+
+        self.db.delete(application)
+        self.db.flush()
