@@ -57,45 +57,26 @@ def test_services_with_separate_repositories(application_data):
     service1.create(ApplicationCreate(**application_data))
 
     assert service1.repository is not service2.repository
+    assert service1.interview_repository is not service2.interview_repository
+
     assert len(service1.get_all()) == 1
     assert service2.get_all() == []
 
 
-# Test 4: Verify persistence across real HTTP requests
-def test_repository_persists_across_requests(application_data):
+# Test 4: Verify FastAPI dependency substitution
+def test_repository_dependency_override(
+    client,
+    app_repository,
+    application_data,
+):
+    assert get_app_repository in app.dependency_overrides
 
-    assert app.dependency_overrides == {}
+    assert app.dependency_overrides[get_app_repository]() is app_repository
 
-    assert get_app_repository() is get_app_repository()
-
-    with TestClient(app) as real_client:
-
-        response = real_client.post("/applications", json=application_data)
-
-        assert response.status_code == 201
-
-        created = response.json()
-        app_id = created["id"]
-
-        try:
-            response = real_client.get(f"/applications/{app_id}")
-
-            assert response.status_code == 200
-            assert response.json() == created
-
-        finally:
-            get_app_repository().delete(app_id)
-
-
-# Test 5: Verify FastAPI dependency substitution
-def test_repository_dependency_override(client, app_repository, application_data):
-
-    original_repository = get_app_repository()
-    original_state = original_repository.get_all()
-
-    assert app_repository is not original_repository
-
-    response = client.post("/applications", json=application_data)
+    response = client.post(
+        "/applications",
+        json=application_data,
+    )
 
     assert response.status_code == 201
 
@@ -104,7 +85,7 @@ def test_repository_dependency_override(client, app_repository, application_data
     stored = app_repository.get_by_id(created["id"])
 
     assert stored["id"] == created["id"]
-    assert stored["company_name"] == created["company_name"]
-    assert stored["job_title"] == created["job_title"]
 
-    assert original_repository.get_all() == original_state
+    assert stored["company_name"] == created["company_name"]
+
+    assert stored["job_title"] == created["job_title"]

@@ -15,3 +15,12 @@ def get_database_url() -> URL:
         port=int(os.getenv("DB_PORT", "5432")),
         database=os.environ["DB_NAME"],
     )
+
+
+def get_dev_user_id() -> int:
+    user_id = int(os.environ["DEV_USER_ID"])
+
+    if user_id <= 0:
+        raise ValueError("DEV_USER_ID must be positive")
+
+    return user_id

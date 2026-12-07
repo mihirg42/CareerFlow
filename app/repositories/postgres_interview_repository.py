@@ -6,15 +6,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.interview import Interview
-
+from app.models.application import Application
+from app.exceptions import ApplicationNotFoundError
 from app.repositories.base import BaseInterviewRepository
-
 from app.schemas.interview import (
     InterviewCreate,
     InterviewUpdate,
     InterviewStatus,
 )
-
 from app.exceptions import (
     InterviewNotFoundError,
     DuplicateInterviewRoundError,
@@ -25,8 +24,9 @@ class PostgresInterviewRepository(BaseInterviewRepository):
 
     IST = ZoneInfo("Asia/Kolkata")
 
-    def __init__(self, db: Session):
+    def __init__(self, db: Session, user_id: int):
         self.db = db
+        self.user_id = user_id
 
     def _to_dict(self, interview: Interview) -> dict:
         return {
@@ -45,7 +45,12 @@ class PostgresInterviewRepository(BaseInterviewRepository):
         }
 
     def _get_model(self, interview_id: int) -> Interview:
-        interview = self.db.get(Interview, interview_id)
+        stmt = select(Interview).where(
+            Interview.id == interview_id,
+            Interview.application_id.in_(self._owned_applications()),
+        )
+
+        interview = self.db.scalars(stmt).one_or_none()
 
         if interview is None:
             raise InterviewNotFoundError(f"Interview with ID {interview_id} not found")
@@ -64,6 +69,18 @@ class PostgresInterviewRepository(BaseInterviewRepository):
             data["meeting_url"] = str(data["meeting_url"])
 
         return data
+
+    def _owned_applications(self):
+        return select(Application.id).where(Application.user_id == self.user_id)
+
+    def _verify_application(self, app_id: int) -> None:
+        stmt = select(Application.id).where(
+            Application.id == app_id,
+            Application.user_id == self.user_id,
+        )
+
+        if self.db.scalars(stmt).one_or_none() is None:
+            raise ApplicationNotFoundError(f"Application with ID {app_id} not found")
 
     def _flush(self) -> None:
         try:
@@ -84,7 +101,11 @@ class PostgresInterviewRepository(BaseInterviewRepository):
             raise
 
     def get_all(self) -> list[dict]:
-        stmt = select(Interview).order_by(Interview.id)
+        stmt = (
+            select(Interview)
+            .where(Interview.application_id.in_(self._owned_applications()))
+            .order_by(Interview.id)
+        )
 
         interviews = self.db.scalars(stmt).all()
 
@@ -98,7 +119,10 @@ class PostgresInterviewRepository(BaseInterviewRepository):
     def get_by_application_id(self, app_id: int) -> list[dict]:
         stmt = (
             select(Interview)
-            .where(Interview.application_id == app_id)
+            .where(
+                Interview.application_id == app_id,
+                Interview.application_id.in_(self._owned_applications()),
+            )
             .order_by(Interview.id)
         )
 
@@ -107,14 +131,14 @@ class PostgresInterviewRepository(BaseInterviewRepository):
         return [self._to_dict(interview) for interview in interviews]
 
     def create(self, interview_data: InterviewCreate) -> dict:
+        self._verify_application(interview_data.application_id)
+
         data = self._prepare_data(interview_data)
 
         interview = Interview(**data)
 
         self.db.add(interview)
-
         self._flush()
-
         self.db.refresh(interview)
 
         return self._to_dict(interview)
@@ -163,8 +187,10 @@ class PostgresInterviewRepository(BaseInterviewRepository):
         self._flush()
 
     def delete_by_application_id(self, app_id: int) -> None:
-        stmt = delete(Interview).where(Interview.application_id == app_id)
+        stmt = delete(Interview).where(
+            Interview.application_id == app_id,
+            Interview.application_id.in_(self._owned_applications()),
+        )
 
         self.db.execute(stmt)
-
         self._flush()

@@ -13,20 +13,25 @@ class ApplicationStatus(str, Enum):
 
 
 class ApplicationBase(BaseModel):
-    company_name: str
-    job_title: str
+    company_name: str = Field(max_length=255)
+    job_title: str = Field(max_length=255)
     job_url: HttpUrl | None = None
     applied_date: date
     salary_expected: int | None = Field(default=None, ge=0)
     notes: str | None = None
 
-    @field_validator("company_name", "job_title")
+    @field_validator("company_name", "job_title", mode="before")
     @classmethod
-    def validate_non_blank(cls, value: str) -> str:
-        if not value.strip():
+    def validate_non_blank(cls, value):
+        if not isinstance(value, str):
+            return value
+
+        value = value.strip()
+
+        if not value:
             raise ValueError("Field cannot be blank")
 
-        return value.strip()
+        return value
 
 
 class ApplicationCreate(ApplicationBase): ...
