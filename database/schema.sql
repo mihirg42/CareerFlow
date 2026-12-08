@@ -1,3 +1,9 @@
+-- Historical reference schema.
+-- Corresponds to Alembic revision 8ef9ff3bc698.
+--
+-- This file does not include subsequent migrations.
+-- Use `alembic upgrade head` to initialize a fresh
+-- database with the latest schema.
 BEGIN;
 
 SET

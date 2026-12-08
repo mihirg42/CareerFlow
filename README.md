@@ -2,7 +2,7 @@
 
 CareerFlow is a backend platform for managing job applications, tracking application progress, scheduling interviews, and maintaining application status history.
 
-Built with FastAPI, PostgreSQL, and SQLAlchemy, the project demonstrates practical software engineering principles, layered architecture, relational database design, transaction management, and automated testing.
+Built with FastAPI, PostgreSQL, SQLAlchemy, and Alembic, the project demonstrates practical software engineering principles, layered architecture, relational database design, transaction management, version-controlled schema migrations, and automated testing.
 
 The project is being developed incrementally as part of a 90-day Software Engineering, AI Engineering, and Machine Learning Engineering curriculum.
 
@@ -10,18 +10,19 @@ The project is being developed incrementally as part of a 90-day Software Engine
 
 | Metric | Result |
 |---|---:|
-| Development milestone | Day 8 — SQLAlchemy ORM |
+| Development milestone | Day 9 — Alembic database migrations |
 | REST API endpoints | 14 |
-| PostgreSQL tables | 5 |
+| PostgreSQL application tables | 5 |
 | PostgreSQL ENUM types | 3 |
-| Passing Python tests | 216 |
+| Alembic migration revisions | 2 |
+| Passing Python tests | 230 |
+| Migration test cases (included in Python suite) | 14 |
 | Failed Python tests | 0 |
-| Statement coverage | 97% |
-| Covered statements | 675/696 |
-| Test execution time | 1.58 seconds |
-| Database constraint tests | 16 — last verified on Day 7 |
+| Statement coverage | 97% (rounded) |
+| Covered statements | 676/697 |
+| Database constraint tests | 16 passed |
 
-The latest local Python test run was performed on macOS using Python 3.15.2.
+The latest reported local Python test run was performed on macOS using Python 3.15.2. The test metrics reflect the Day 9 local results; a final schema-consistency recheck after the migration fixture cleanup change is pending.
 
 ## Features
 
@@ -35,6 +36,7 @@ The latest local Python test run was performed on macOS using Python 3.15.2.
 - Generate application IDs using PostgreSQL identity columns.
 - Automatically maintain timezone-aware timestamps.
 - Scope application retrieval and modification to the configured user.
+- Store application priority at the database level (not yet exposed through the REST API).
 
 ### Interview Management
 
@@ -62,6 +64,10 @@ The latest local Python test run was performed on macOS using Python 3.15.2.
 - Database-level cascading deletion.
 - JOIN-based application retrieval to avoid N+1 queries.
 - Timezone-aware datetime management using Asia/Kolkata.
+- Version-controlled schema migrations using Alembic.
+- Explicit PostgreSQL ENUM lifecycle management in migrations.
+- Reproducible schema initialization and incremental schema upgrades.
+- Database-level application priority validation and server-generated defaults.
 
 ### Engineering Features
 
@@ -80,6 +86,8 @@ The latest local Python test run was performed on macOS using Python 3.15.2.
 - Domain-specific exception handling.
 - Repository-level user ownership filtering.
 - Isolated automated testing.
+- Automated database migration lifecycle tests.
+- Separate databases for development, repository integration testing, and destructive migration testing.
 
 ## Technology Stack
 
@@ -90,6 +98,7 @@ The latest local Python test run was performed on macOS using Python 3.15.2.
 | Pydantic | Validation and serialization |
 | PostgreSQL | Relational database |
 | SQLAlchemy | Object-relational mapping |
+| Alembic | Version-controlled database schema migrations |
 | Psycopg | PostgreSQL database driver |
 | Uvicorn | ASGI server |
 | ABC | Repository abstraction |
@@ -118,6 +127,7 @@ flowchart TD
 
     D --> I[In-Memory Repository]
     I --> J[Isolated Test Data]
+    K[Alembic Migrations] --> H
 ```
 
 ### Router Layer
@@ -181,10 +191,17 @@ The ORM manages:
 
 PostgreSQL is responsible for durable data storage and relational integrity.
 
+Alembic manages the database schema independently of the request lifecycle. Migration scripts describe schema changes, while SQLAlchemy metadata describes the current expected schema.
+
 ## Project Structure
 
 ```text
 CareerFlow/
+├── alembic/
+│   ├── env.py
+│   ├── script.py.mako
+│   └── versions/
+│       └── ... (date-based migration directories)
 ├── app/
 │   ├── __init__.py
 │   ├── main.py
@@ -239,7 +256,9 @@ CareerFlow/
 │       ├── test_postgres_application_repository.py
 │       ├── test_postgres_interview_repository.py
 │       ├── test_postgres_api.py
-│       └── test_session.py
+│       ├── test_session.py
+│       └── test_migrations.py
+├── alembic.ini
 ├── .env.example
 ├── .gitignore
 ├── .python-version
@@ -275,7 +294,7 @@ uv sync
 
 ### PostgreSQL Setup
 
-Create a dedicated PostgreSQL role and database using an administrative account.
+Create a dedicated PostgreSQL role and databases using an administrative account. Execute the `CREATE DATABASE` statements outside an explicit transaction.
 
 ```sql
 CREATE ROLE careerflow_user
@@ -286,38 +305,18 @@ OWNER careerflow_user;
 
 CREATE DATABASE careerflow_test
 OWNER careerflow_user;
+
+CREATE DATABASE careerflow_migration_test
+OWNER careerflow_user;
 ```
 
-Apply the database schema:
+| Database | Responsibility |
+|---|---|
+| `careerflow` | Development and persistent application data |
+| `careerflow_test` | PostgreSQL repository and HTTP API integration tests |
+| `careerflow_migration_test` | Disposable database for destructive migration lifecycle tests |
 
-```bash
-psql -h localhost -U careerflow_user \
-    -d careerflow \
-    -v ON_ERROR_STOP=1 \
-    -f database/schema.sql
-```
-
-Initialize the isolated test database:
-
-```bash
-psql -h localhost -U careerflow_user \
-    -d careerflow_test \
-    -v ON_ERROR_STOP=1 \
-    -f database/schema.sql
-```
-
-Optionally, load development seed data into the development database:
-
-```bash
-psql -h localhost -U careerflow_user \
-    -d careerflow \
-    -v ON_ERROR_STOP=1 \
-    -f database/seed.sql
-```
-
-The schema initialization commands are intended for fresh databases.
-
-For existing databases, apply the necessary schema changes separately. Updating `schema.sql` does not automatically update an existing database.
+Never use a database containing valuable data for integration or migration tests.
 
 ### Environment Configuration
 
@@ -346,6 +345,31 @@ Replace the example credentials and user ID with valid local values.
 URL-encode reserved characters in the test database connection string when necessary.
 
 Never commit `.env` or real database credentials.
+
+### Initialize Fresh Databases
+
+Alembic is the primary schema management mechanism. After configuring the environment, initialize newly created, empty databases:
+
+```bash
+DB_NAME=careerflow uv run alembic upgrade head
+DB_NAME=careerflow_test uv run alembic upgrade head
+DB_NAME=careerflow_migration_test uv run alembic upgrade head
+```
+
+The `DB_NAME` override selects the intended database while retaining the other configured connection parameters. The regular test database must match the host, port, and database in `TEST_DATABASE_URL`.
+
+Do not run `database/schema.sql` before the initial Alembic migration. That script is retained as a historical reference for the initial schema, not as the current schema initialization mechanism.
+
+For an existing database created before Alembic, follow the adoption procedure in the Database Migrations section instead of blindly applying the initial revision.
+
+Optionally, load development seed data into a fresh development database:
+
+```bash
+psql -h localhost -U careerflow_user \
+    -d careerflow \
+    -v ON_ERROR_STOP=1 \
+    -f database/seed.sql
+```
 
 ### Development User
 
@@ -429,7 +453,7 @@ The health endpoint verifies that the application is running. It does not curren
 | GET | `/applications/{id}/interviews` | Retrieve application interviews | 200 |
 | POST | `/interviews` | Create interview | 201 |
 | PUT | `/interviews/{id}` | Update interview | 200 |
-| PATCH | `/interviews/{id}/status` | Update interview status | 200 |
+| PATCH | `/interviews/{id}/status` | Update status | 200 |
 | DELETE | `/interviews/{id}` | Delete interview | 204 |
 
 ### General Endpoints
@@ -468,6 +492,8 @@ The health endpoint verifies that the application is running. It does not curren
 
 Company names and job titles have a maximum length of 255 characters.
 
+The table above describes the existing API contract. Day 9 also introduces the `priority` column in the database and ORM model, with a default of 2 and allowed values from 1 to 3. It is not yet included in the API request or response schemas.
+
 ### Create an Application
 
 ```http
@@ -485,7 +511,7 @@ POST /applications
 }
 ```
 
-The server generates the application ID, initial status, and timestamps.
+The server generates the application ID, initial status, and timestamps. PostgreSQL supplies the default priority for new application rows.
 
 ### Application Status Workflow
 
@@ -620,14 +646,18 @@ erDiagram
 | application_status_history | Application status changes |
 | interviews | Interview records |
 
+Alembic additionally maintains an `alembic_version` table for tracking applied migration revisions. It is not an application domain table.
+
 ### Database Scripts
 
 | Script | Responsibility |
 |---|---|
-| schema.sql | Tables, ENUM types and constraints |
+| schema.sql | Historical reference snapshot of initial tables, ENUM types and constraints |
 | seed.sql | Sample development data |
 | queries.sql | Relational SQL exercises |
 | constraint_tests.sql | Automated database integrity tests |
+
+The Alembic migration history is the primary source of truth for how to construct and evolve the database schema.
 
 ### Relational Integrity
 
@@ -639,6 +669,7 @@ PostgreSQL enforces:
 - Unique user email addresses.
 - Unique company names.
 - Non-negative expected salaries.
+- Application priority values between 1 and 3.
 - Positive interview round numbers.
 - Positive interview durations.
 - Unique interview rounds per application.
@@ -695,6 +726,190 @@ Database foreign keys enforce this behavior through `ON DELETE CASCADE`.
 
 Users and companies are preserved.
 
+## Database Migrations
+
+### Alembic Integration
+
+Alembic provides version-controlled database schema changes. Migration scripts are stored under `alembic/versions/`, and `alembic/env.py` imports the application's SQLAlchemy `Base.metadata` and environment-based `get_database_url()` configuration.
+
+The migration environment supports online migration execution and offline SQL generation. Type and server-default comparison are enabled. The configuration also enables named CHECK constraint comparison through the Alembic autogeneration plugin used by the project.
+
+Migration files are organized in date-based subdirectories. Recursive revision discovery must remain enabled in `alembic.ini`:
+
+```ini
+recursive_version_locations = true
+```
+
+### Revision History
+
+| Revision | Parent revision | Description |
+|---|---|---|
+| `8ef9ff3bc698` | None (base) | Initial CareerFlow schema |
+| `1b175e72bdb1` | `8ef9ff3bc698` | Add application priority |
+
+```mermaid
+flowchart LR
+    A[Base: no application schema] --> B[8ef9ff3bc698: Initial schema]
+    B --> C[1b175e72bdb1: Application priority]
+```
+
+### Initial Schema Migration
+
+The initial revision creates five application tables, three native PostgreSQL ENUM types, identity primary keys, foreign keys, named CHECK and UNIQUE constraints, and server-generated defaults.
+
+PostgreSQL ENUM types are explicitly created before the dependent tables. The downgrade drops dependent tables before dropping the ENUM types, avoiding dependency errors.
+
+The initial migration can recreate the database schema without relying on a manually executed SQL initialization script.
+
+### Application Priority Migration
+
+The second revision introduces a database-level application priority field.
+
+| Property | Definition |
+|---|---|
+| Column | `applications.priority` |
+| Type | INTEGER |
+| Nullable | No |
+| Server default | 2 |
+| Named CHECK constraint | `chk_applications_priority` |
+| Allowed values | 1, 2, 3 |
+
+| Priority | Meaning |
+|---:|---|
+| 1 | Low |
+| 2 | Medium |
+| 3 | High |
+
+The SQLAlchemy model defines the field as:
+
+```python
+priority: Mapped[int] = mapped_column(
+    Integer,
+    nullable=False,
+    server_default=text("2"),
+)
+```
+
+The database constraint is:
+
+```sql
+CONSTRAINT chk_applications_priority
+CHECK (priority BETWEEN 1 AND 3)
+```
+
+The server default populates existing rows during the upgrade and applies to new inserts that omit the column. Existing application IDs and other column values are preserved.
+
+The downgrade removes the CHECK constraint and the priority column. It preserves the other application fields, but any previously stored priority values are lost. Reapplying the migration restores the column with the default priority of 2; it does not recover deleted priority values.
+
+### Common Migration Commands
+
+Check the current revision:
+
+```bash
+uv run alembic current
+```
+
+Inspect migration history and available heads:
+
+```bash
+uv run alembic history --verbose
+uv run alembic heads
+```
+
+Generate a candidate migration after modifying the ORM models:
+
+```bash
+uv run alembic revision --autogenerate -m "describe schema change"
+```
+
+Review generated scripts before execution. Autogeneration is not a substitute for reviewing PostgreSQL-specific objects, data transformations, defaults, constraint changes, and downgrade behavior.
+
+Generate offline SQL from base to head without applying the migrations:
+
+```bash
+uv run alembic upgrade head --sql
+```
+
+Apply pending migrations:
+
+```bash
+uv run alembic upgrade head
+```
+
+Check for detectable differences between the database schema and the SQLAlchemy metadata:
+
+```bash
+uv run alembic check
+```
+
+`alembic check` does not repair a schema and does not guarantee that every kind of PostgreSQL schema difference is detected. A successful check indicates that the configured autogeneration process did not detect additional upgrade operations.
+
+On a disposable migration database only, downgrade one revision:
+
+```bash
+DB_NAME=careerflow_migration_test uv run alembic downgrade -1
+```
+
+Remove the entire versioned application schema:
+
+```bash
+DB_NAME=careerflow_migration_test uv run alembic downgrade base
+```
+
+Reconstruct it:
+
+```bash
+DB_NAME=careerflow_migration_test uv run alembic upgrade head
+```
+
+**Warning:** Downgrades can destroy data. Never run destructive migration lifecycle exercises against the development database.
+
+### Adopting an Existing Database
+
+An existing database created from the original SQL schema must be reconciled with the initial migration before Alembic takes ownership of its revision history.
+
+1. Back up the existing database and protect the backup from unauthorized access.
+2. Reconstruct the initial revision in a separate, empty disposable database.
+3. Compare the schema definitions of both databases, including constraints, ENUM types and defaults.
+4. Resolve any structural differences after checking existing data against the intended constraints.
+5. Record row counts and important data before adoption.
+6. Stamp the initial revision only when the existing schema matches it.
+7. Verify the revision and preserved data, then apply subsequent migrations.
+
+Example backup command (adjust connection details as required):
+
+```bash
+pg_dump -h localhost -U careerflow_user \
+    -d careerflow -Fc -f careerflow_before_alembic.dump
+```
+
+Once schema equivalence is confirmed:
+
+```bash
+DB_NAME=careerflow uv run alembic stamp 8ef9ff3bc698
+DB_NAME=careerflow uv run alembic current
+DB_NAME=careerflow uv run alembic upgrade head
+DB_NAME=careerflow uv run alembic check
+```
+
+Stamping records the supplied revision in Alembic's version table without executing its schema operations. It must not be used to bypass an unapplied migration or conceal schema drift.
+
+### Migration Validation Workflow
+
+```mermaid
+flowchart TD
+    A[Modify SQLAlchemy metadata] --> B[Generate candidate migration]
+    B --> C[Review upgrade and downgrade]
+    C --> D[Apply in disposable database]
+    D --> E[Verify constraints and data preservation]
+    E --> F[Exercise downgrade and re-upgrade]
+    F --> G[Run migration and regression tests]
+    G --> H[Back up and upgrade development database]
+    H --> I[Verify current revision and schema consistency]
+```
+
+The Day 9 migration lifecycle was manually exercised before automated migration tests were introduced.
+
 ## SQLAlchemy Integration
 
 ### ORM Models
@@ -712,7 +927,7 @@ SQLAlchemy declarative models use:
 - Database-generated default values.
 - Timezone-aware datetime columns.
 
-The ORM models map to the existing PostgreSQL schema.
+The ORM models describe the expected current PostgreSQL schema. Alembic migrations evolve the actual database schema to match those models.
 
 ### Engine and Session Management
 
@@ -819,6 +1034,7 @@ CareerFlow includes:
 - User isolation tests.
 - Concurrent company creation tests.
 - PostgreSQL constraint tests.
+- Alembic migration lifecycle tests.
 
 ### Test Isolation
 
@@ -826,7 +1042,7 @@ In-memory tests create fresh repositories for each test and override FastAPI dep
 
 PostgreSQL integration tests use:
 
-- A dedicated test database.
+- A dedicated `careerflow_test` database.
 - A session-scoped SQLAlchemy Engine.
 - Function-scoped Sessions.
 - Fresh test records.
@@ -839,12 +1055,57 @@ Concurrent transaction tests use independent SQLAlchemy Sessions.
 
 Run the integration suite sequentially when using a shared test database.
 
+### Migration Test Isolation
+
+Migration tests are implemented in `tests/integration/test_migrations.py` and use the separate `careerflow_migration_test` database.
+
+The migration fixtures:
+
+- Override `DB_NAME` using pytest's `monkeypatch` fixture.
+- Reuse the application's database URL configuration.
+- Verify the configured and actual connected database name before destructive operations.
+- Use a function-scoped SQLAlchemy Engine with `NullPool`.
+- Reject unexpected revision states and unversioned CareerFlow schemas.
+- Reset the migration schema before each test.
+- Apply the initial or latest revision according to the test's requirements.
+- Use raw SQL to insert historical-schema test records independently of the latest ORM model.
+- Remove test data during teardown through a downgrade to base.
+
+The revised teardown additionally upgrades the empty schema back to head, so the intended final state after a successful test run is a clean, fully migrated database. This teardown adjustment requires a final rerun to confirm its behavior.
+
+Because the migration tests execute destructive schema changes, do not run them concurrently against the same database or use a database containing valuable data.
+
+### Migration Test Coverage
+
+| Test category | Collected cases |
+|---|---:|
+| Initial table creation and revision tracking | 1 |
+| Initial ENUM creation and labels | 1 |
+| Downgrade to base removes application schema | 1 |
+| Priority column type, default, nullability and constraint | 1 |
+| Priority upgrade preserves existing application data | 1 |
+| Valid and invalid priority values (parameterized) | 6 |
+| Priority downgrade preserves original application fields | 1 |
+| Priority migration reapplication | 1 |
+| Full schema reconstruction and Alembic check | 1 |
+| **Total** | **14** |
+
+The nine migration test functions produce fourteen collected cases because the priority constraint test is parameterized.
+
+The priority validation cases verify values 1, 2 and 3, rejected values 0 and 4 (SQLSTATE `23514`), and rejected NULL (SQLSTATE `23502`). They also verify that failed updates leave the existing priority unchanged.
+
 ### Running the Tests
 
 Run the existing non-PostgreSQL regression suite:
 
 ```bash
 uv run pytest --ignore=tests/integration -v
+```
+
+Run migration lifecycle tests:
+
+```bash
+uv run pytest tests/integration/test_migrations.py -v
 ```
 
 Run PostgreSQL integration tests:
@@ -859,7 +1120,17 @@ Run the complete suite:
 uv run pytest -v
 ```
 
-The PostgreSQL integration tests require a configured `TEST_DATABASE_URL`. Tests requiring a PostgreSQL connection are skipped if that variable is absent.
+The regular PostgreSQL integration tests require a configured `TEST_DATABASE_URL`. Those tests are skipped if that variable is absent.
+
+Migration tests use `DB_HOST`, `DB_PORT`, `DB_USER`, and `DB_PASSWORD` from the application's configuration, with `DB_NAME` overridden to `careerflow_migration_test`. The migration database must exist before running the tests.
+
+Before running the full suite, ensure that the regular integration test database is at head:
+
+```bash
+DB_NAME=careerflow_test uv run alembic upgrade head
+```
+
+For existing unversioned test schemas, first follow the adoption procedure or recreate the schema only after confirming that the test data is disposable.
 
 ### Statement Coverage
 
@@ -867,7 +1138,7 @@ The PostgreSQL integration tests require a configured `TEST_DATABASE_URL`. Tests
 uv run pytest --cov=app --cov-report=term-missing
 ```
 
-Enforce the current coverage target:
+Enforce the current unrounded coverage threshold (the reported Day 9 coverage rounds to 97%):
 
 ```bash
 uv run pytest --cov=app \
@@ -889,35 +1160,72 @@ htmlcov/index.html
 
 ### PostgreSQL Constraint Tests
 
-Initialize the required schema and seed records in an appropriate database before running:
+Initialize the required schema and seed records in an appropriate disposable database before running. The script requires application status history and interview records, including interviews belonging to multiple applications. For example, use the regular integration database after confirming it is disposable, upgrading it to head, and loading the seed data into an empty schema.
 
 ```bash
 psql -X -h localhost -U careerflow_user \
-    -d careerflow \
+    -d careerflow_test \
     -v ON_ERROR_STOP=1 \
     -f database/constraint_tests.sql
 ```
 
-The script verifies database constraints using PostgreSQL exception handling and SQLSTATE codes.
+The script verifies database constraints using PostgreSQL exception handling and SQLSTATE codes. It runs in a transaction and ends with `ROLLBACK`, restoring the tested rows (sequence advancement is not necessarily rolled back).
 
-Review its individual PASS/FAIL results and final summary.
+Review its individual PASS/FAIL results and final summary; a successful process exit alone does not establish that every constraint assertion passed.
+
+### Troubleshooting Database Locks
+
+An unfinished transaction in another SQL session can hold locks that prevent a constraint test or migration from completing. Inspect blocking sessions from a separate database connection:
+
+```sql
+SELECT
+    pid,
+    datname,
+    state,
+    wait_event_type,
+    wait_event,
+    pg_blocking_pids(pid) AS blocking_pids,
+    now() - xact_start AS transaction_duration,
+    query
+FROM pg_stat_activity
+WHERE datname IN (
+    'careerflow',
+    'careerflow_test',
+    'careerflow_migration_test'
+)
+AND pid <> pg_backend_pid();
+```
+
+If an earlier test transaction was left open, finish it with `ROLLBACK` in that session. Avoid terminating unrelated sessions or discarding uncommitted development work.
+
+For bounded waiting, the SQL constraint test script can set transaction-local timeouts immediately after `BEGIN`:
+
+```sql
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '30s';
+```
+
+A lock timeout is not an expected foreign key violation and must not be counted as a passing constraint test.
 
 ## Test Results
 
 ### Latest Python Test Run
 
 ```text
-216 passed in 1.58s
+230 passed
 ```
 
 | Metric | Result |
 |---|---:|
-| Passed | 216 |
+| Passed | 230 |
 | Failed | 0 |
-| Executable statements | 696 |
-| Covered statements | 675 |
+| Migration test cases (included above) | 14 |
+| Executable statements | 697 |
+| Covered statements | 676 |
 | Uncovered statements | 21 |
-| Statement coverage | 97% |
+| Statement coverage | 97% (rounded) |
+
+The counts reflect the reported Day 9 local regression run before the final migration teardown adjustment. The final rerun and schema-consistency verification are pending.
 
 ### Coverage by Component
 
@@ -939,18 +1247,18 @@ Review its individual PASS/FAIL results and final summary.
 | Interview service | 95% |
 | **Overall** | **97%** |
 
-The coverage figures represent statement coverage, not exhaustive branch coverage.
+The coverage figures represent application statement coverage (`--cov=app`), not exhaustive branch coverage or direct migration script coverage.
 
 ### PostgreSQL Constraint Testing
 
-The latest recorded Day 7 database constraint test run reported:
+The reported Day 9 database constraint test run returned:
 
 ```text
 16 passed
 0 failed
 ```
 
-Re-verification against the Day 8 schema is pending.
+These SQL constraint tests are separate from the 230 Python tests. The migration tests additionally exercise the new priority constraint.
 
 ### Testing Progress
 
@@ -962,8 +1270,11 @@ Re-verification against the Day 8 schema is pending.
 | Day 6 | 133 |
 | Day 7 | 183 |
 | Day 8 | 216 |
+| Day 9 | 230 |
 
 Day 8 increased the passing Python test count by 33 and expanded coverage to the PostgreSQL persistence layer.
+
+Day 9 added fourteen migration test cases, increasing the reported passing Python test count from 216 to 230 while maintaining 97% rounded application statement coverage.
 
 ## Development Milestones
 
@@ -975,6 +1286,7 @@ Day 8 increased the passing Python test count by 33 and expanded coverage to the
 | 6 | PostgreSQL schema, seed data, and constraint tests |
 | 7 | Interview management and cross-entity business rules |
 | 8 | SQLAlchemy ORM and PostgreSQL persistence |
+| 9 | Alembic migrations and schema lifecycle testing |
 
 ### Day 8 Accomplishments
 
@@ -994,13 +1306,32 @@ Day 8 increased the passing Python test count by 33 and expanded coverage to the
 - Updated existing dependency tests.
 - Increased passing Python tests from 183 to 216.
 - Increased statement coverage from 96% to 97%.
+- Verified persistence across application server restarts locally.
+
+### Day 9 Accomplishments
+
+- Integrated Alembic with the application's SQLAlchemy models and database configuration.
+- Enabled online and offline migrations, including type and server-default comparison.
+- Configured recursive discovery of date-organized migration revisions.
+- Implemented the initial database schema migration.
+- Managed native PostgreSQL ENUM creation and deletion explicitly.
+- Adopted the existing development database through schema reconciliation and revision stamping.
+- Added an incremental migration for the application priority column, its default and CHECK constraint.
+- Manually verified initial migration, incremental upgrades, downgrades, re-upgrades, and existing data preservation.
+- Added nine migration test functions covering fourteen collected test cases.
+- Separated destructive migration tests from regular integration tests and development data.
+- Increased the reported passing Python test count from 216 to 230.
+- Maintained 97% rounded application statement coverage.
+- Re-ran all sixteen existing PostgreSQL constraint tests successfully.
+
+The final schema-consistency recheck and post-cleanup-change regression run are pending.
 
 ## Current Limitations
 
 - Authentication and authorization are not implemented.
 - The API uses a configured development user.
 - The application is intended for local development and is not yet production-ready.
-- Database migrations are not yet managed through Alembic.
+- Application priority is currently available only at the database and ORM layers; it is not exposed through the API.
 - Company uniqueness is based on exact-name matching.
 - Concurrent application and interview status transitions require further concurrency-control considerations.
 - Database-level modification timestamp automation is not implemented.
@@ -1010,19 +1341,19 @@ Day 8 increased the passing Python test count by 33 and expanded coverage to the
 - Database health checks are not implemented.
 - Background jobs and interview reminders are not implemented.
 - Statement coverage does not guarantee exhaustive test coverage.
-- Server-restart persistence verification remains pending.
+- Automated migration execution in CI/CD and production deployment has not yet been implemented.
 
 ## Planned Improvements
 
 ### Database and Persistence
 
-- Alembic database migrations.
 - SQLAlchemy ORM relationships.
 - Advanced transaction management.
 - Database isolation levels.
 - Concurrency control.
 - Indexing and query optimization.
 - Pagination, filtering, and sorting.
+- Expose and validate application priority through the API.
 
 ### Backend Engineering
 
@@ -1051,7 +1382,7 @@ Day 8 increased the passing Python test count by 33 and expanded coverage to the
 
 - Docker containerization.
 - CI/CD using GitHub Actions.
-- Automated database migrations.
+- Automated database migrations during controlled deployments.
 - Application observability.
 - Performance testing.
 - Production deployment.
@@ -1089,6 +1420,15 @@ The project demonstrates practical backend software engineering concepts, includ
 - Test isolation.
 - Statement coverage measurement.
 - Environment-based configuration.
+- Version-controlled database schema evolution.
+- Alembic metadata integration and revision history.
+- Migration autogeneration and manual review.
+- Online and offline migration execution.
+- PostgreSQL ENUM lifecycle management.
+- Safe adoption of existing databases through schema reconciliation and stamping.
+- Database upgrade, downgrade, re-upgrade, and data preservation testing.
+- Server defaults, named CHECK constraints, and schema drift detection.
+- Database lock diagnosis and transaction cleanup.
 
 A standalone Python Protocol exercise is also available at:
 
@@ -1106,7 +1446,7 @@ uv run python exercises/day05_protocol.py
 
 **Mihir Gupta**
 
-B.Tech, Electrical Engineering
+B.Tech, Electrical Engineering  
 Indian Institute of Technology Kanpur
 
 [GitHub Profile](https://github.com/mihirg42)

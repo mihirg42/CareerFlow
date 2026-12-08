@@ -29,6 +29,10 @@ class Application(Base):
             "job_title ~ '[^[:space:]]'",
             name="chk_applications_job_title",
         ),
+        CheckConstraint(
+            "priority BETWEEN 1 AND 3",
+            name="chk_applications_priority",
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, Identity(always=True), primary_key=True)
@@ -55,9 +59,16 @@ class Application(Base):
     )
     applied_date: Mapped[date] = mapped_column(Date, nullable=False)
     salary_expected: Mapped[int | None] = mapped_column(Integer)
+    priority: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        server_default=text("2"),
+    )
     notes: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
