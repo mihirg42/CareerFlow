@@ -10,19 +10,21 @@ The project is being developed incrementally as part of a 90-day Software Engine
 
 | Metric | Result |
 |---|---:|
-| Development milestone | Day 9 — Alembic database migrations |
+| Development milestone | Day 10 — ORM relationships (implementation and verification in progress) |
 | REST API endpoints | 14 |
 | PostgreSQL application tables | 5 |
 | PostgreSQL ENUM types | 3 |
 | Alembic migration revisions | 2 |
-| Passing Python tests | 230 |
+| Passing Python tests (Day 9 baseline) | 230 |
+| Day 10 relationship test cases (planned implementation) | 20 |
+| Day 10 complete regression | Pending verification (target: 250+ passing tests) |
 | Migration test cases (included in Python suite) | 14 |
 | Failed Python tests | 0 |
 | Statement coverage | 97% (rounded) |
 | Covered statements | 676/697 |
 | Database constraint tests | 16 passed |
 
-The latest reported local Python test run was performed on macOS using Python 3.15.2. The test metrics reflect the Day 9 local results; a final schema-consistency recheck after the migration fixture cleanup change is pending.
+The recorded numerical test baseline is from the Day 9 local run on macOS using Python 3.15.2. The learner subsequently confirmed completion of the Day 9 post-cleanup regression and schema consistency checks. Day 10 relationship mapping, mapper configuration, existing regression tests and the development database Alembic check have been reported passing; the corrected source and complete Day 10 implementation have not yet been reviewed together. The final relationship suite, measured loading experiment results and complete regression metrics remain pending. All Day 10 descriptions below specify the intended implementation; they do not claim that unverified changes have been committed or executed.
 
 ## Features
 
@@ -63,6 +65,8 @@ The latest reported local Python test run was performed on macOS using Python 3.
 - Automatic application status history recording.
 - Database-level cascading deletion.
 - JOIN-based application retrieval to avoid N+1 queries.
+- Day 10: bidirectional ORM relationships and query-level eager loading of application companies.
+- Day 10: lazy, joined, select-in and raise loading experiments with measured SQL statement counts.
 - Timezone-aware datetime management using Asia/Kolkata.
 - Version-controlled schema migrations using Alembic.
 - Explicit PostgreSQL ENUM lifecycle management in migrations.
@@ -87,6 +91,7 @@ The latest reported local Python test run was performed on macOS using Python 3.
 - Repository-level user ownership filtering.
 - Isolated automated testing.
 - Automated database migration lifecycle tests.
+- Day 10: relationship integration tests covering navigation, synchronization, deletion policies and query counts.
 - Separate databases for development, repository integration testing, and destructive migration testing.
 
 ## Technology Stack
@@ -184,6 +189,8 @@ The ORM manages:
 - Object persistence.
 - Attribute change tracking.
 - Identity mapping.
+- Bidirectional object relationships and foreign key synchronization (Day 10).
+- Explicit relationship loading strategies and ORM cascade configuration (Day 10).
 - Database-generated values.
 - Query execution.
 
@@ -240,7 +247,8 @@ CareerFlow/
 │   ├── queries.sql
 │   └── constraint_tests.sql
 ├── exercises/
-│   └── day05_protocol.py
+│   ├── day05_protocol.py
+│   └── day10_loading_strategies.py
 ├── tests/
 │   ├── conftest.py
 │   ├── test_applications.py
@@ -257,7 +265,8 @@ CareerFlow/
 │       ├── test_postgres_interview_repository.py
 │       ├── test_postgres_api.py
 │       ├── test_session.py
-│       └── test_migrations.py
+│       ├── test_migrations.py
+│       └── test_relationships.py
 ├── alembic.ini
 ├── .env.example
 ├── .gitignore
@@ -267,6 +276,8 @@ CareerFlow/
 ├── uv.lock
 └── README.md
 ```
+
+The Day 10 exercise and relationship test files shown above are the intended additions for this milestone.
 
 ## Getting Started
 
@@ -926,8 +937,68 @@ SQLAlchemy declarative models use:
 - PostgreSQL ENUM types.
 - Database-generated default values.
 - Timezone-aware datetime columns.
+- Typed `relationship()` attributes and `back_populates` (Day 10).
 
 The ORM models describe the expected current PostgreSQL schema. Alembic migrations evolve the actual database schema to match those models.
+
+### ORM Relationships (Day 10)
+
+The five existing models are extended with eight bidirectional relationship attributes. Each relationship uses the existing foreign key; no additional database columns or migrations are needed.
+
+| Parent model | Collection attribute | Child model | Scalar reference | Cardinality |
+|---|---|---|---|---|
+| User | `applications` | Application | `user` | One-to-many |
+| Company | `applications` | Application | `company` | One-to-many |
+| Application | `interviews` | Interview | `application` | One-to-many |
+| Application | `status_history` | ApplicationStatusHistory | `application` | One-to-many |
+
+Each child belongs to exactly one parent for its non-null foreign key. Each parent can have zero or more children. `Mapped[T]` describes the ORM attribute type; `mapped_column()` configures a physical column; `relationship()` configures object navigation and synchronization. `back_populates` links the two directions so that relationship assignments can synchronize the corresponding Python collections.
+
+Example from the intended application mapping (other columns omitted):
+
+```python
+from typing import TYPE_CHECKING
+from sqlalchemy import ForeignKey, Integer
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+if TYPE_CHECKING:
+    from app.models.company import Company
+
+# Inside Application:
+company_id: Mapped[int] = mapped_column(
+    Integer,
+    ForeignKey("companies.id", name="fk_applications_company", ondelete="RESTRICT"),
+    nullable=False,
+)
+company: Mapped["Company"] = relationship(back_populates="applications")
+```
+
+The corresponding Company collection is `Mapped[list["Application"]]`. String forward references and `TYPE_CHECKING` imports avoid circular runtime dependencies. The package initializer imports all five models at runtime so the declarative registry can resolve the relationship targets. Importing a model only for type checking does not register that model at runtime.
+
+Verify mapper configuration explicitly:
+
+```bash
+uv run python -c "import app.models; from sqlalchemy.orm import configure_mappers; configure_mappers(); print('ORM mappings successful')"
+```
+
+### ORM Cascades and Database Cascades
+
+The ORM's cascade rules and PostgreSQL foreign key actions are distinct mechanisms. They must agree with the existing relational policies.
+
+| Parent collection | ORM cascade | `passive_deletes` | PostgreSQL action |
+|---|---|---|---|
+| `User.applications` | Default | `"all"` | RESTRICT |
+| `Company.applications` | Default | `"all"` | RESTRICT |
+| `Application.interviews` | `"all, delete-orphan"` | `True` | CASCADE |
+| `Application.status_history` | `"all, delete-orphan"` | `True` | CASCADE |
+
+For users and companies, `passive_deletes="all"` prevents ORM deletion of the parent from first attempting to null the dependent foreign keys. PostgreSQL can therefore reject a referenced parent deletion with the intended foreign key violation (`23503`), whether the collection is loaded or not.
+
+For application-owned records, the configured ORM delete cascade handles loaded children when the parent is deleted; `passive_deletes=True` allows the database to cascade deletion of unloaded collections without fetching them first. The database foreign key also protects deletions issued directly through SQL. ORM cascades apply to unit-of-work operations such as `Session.delete()`; bulk SQL DELETE does not execute ORM relationship cascades.
+
+`delete-orphan` additionally permits a child row to be deleted when removed from its owning collection and flushed. This is an explicit ownership-policy choice, not an automatic consequence of `ON DELETE CASCADE`. Do not remove status history or interview objects from collections inadvertently. The public API does not add a new history-deletion operation.
+
+These settings do not alter the existing database constraints. Relationship-only changes should leave `alembic check` reporting no detectable new upgrade operations.
 
 ### Engine and Session Management
 
@@ -985,7 +1056,7 @@ The dependency uses function scope so transaction finalization occurs before the
 
 ### Query Optimization
 
-Application retrieval uses an explicit JOIN between applications and companies.
+The Day 8–9 application repository uses an explicit JOIN between applications and companies:
 
 ```sql
 SELECT applications.*, companies.name
@@ -996,7 +1067,106 @@ WHERE applications.user_id = :user_id
 ORDER BY applications.id;
 ```
 
-This avoids issuing a separate company query for every application and prevents the N+1 query pattern in application collection retrieval.
+This already avoids issuing a separate company query for every application and prevents the N+1 query pattern in application collection retrieval. Day 10 changes the object-loading interface, not the fact that this query already avoids N+1.
+
+### Relationship Loading Strategies (Day 10)
+
+SQLAlchemy supports explicit per-query loading strategies through `Select.options()`.
+
+| Strategy | SQL behavior | Typical usage |
+|---|---|---|
+| `lazyload()` | Retrieves related data when an unloaded attribute is accessed | Relationships that may not be needed |
+| `joinedload()` | Retrieves related data using a JOIN in the parent query | Many-to-one relationships or small collections |
+| `selectinload()` | Retrieves parents first, then related rows using batched `IN` queries | One-to-many collections |
+| `raiseload()` | Raises on access to an unloaded relationship instead of lazily querying it | Detecting accidental relationship loads |
+
+For example:
+
+```python
+from sqlalchemy import select
+from sqlalchemy.orm import joinedload, selectinload, raiseload
+from app.models import Application
+
+# Many-to-one: each application has exactly one company.
+applications = db.scalars(
+    select(Application).options(joinedload(Application.company))
+).all()
+
+# One-to-many: parent rows and child rows are retrieved separately.
+applications = db.scalars(
+    select(Application).options(selectinload(Application.interviews))
+).all()
+
+# Joined collection loading: explicitly deduplicate parent identities.
+applications = db.scalars(
+    select(Application).options(joinedload(Application.interviews))
+).unique().all()
+
+# Fail fast on unintended relationship access.
+applications = db.scalars(
+    select(Application).options(
+        joinedload(Application.company), raiseload("*")
+    )
+).all()
+```
+
+Joined eager loading uses an anonymous join intended for loading related objects; an explicit `join()` is useful for query composition, filtering and ordering on related tables. An explicit join does not by itself populate the ORM relationship. Joined collection loading requires `Result.unique()` (or `ScalarResult.unique()`) because a parent with multiple children appears in multiple SQL result rows. Uniquifying the Python result does not reduce the rows transmitted by PostgreSQL.
+
+Select-in loading avoids repeated parent columns, but large parent result sets can require multiple child SELECT statements. Joined loading may transfer more data, even if it executes fewer SQL statements. `raiseload()` is a useful guard for attribute access, not an absolute prohibition on SQL required internally during a flush.
+
+### N+1 Query Experiments
+
+The Day 10 exercise is designed to be read-only:
+
+```text
+exercises/day10_loading_strategies.py
+```
+
+Run from the project root, using existing development seed data:
+
+```bash
+DB_NAME=careerflow uv run python -m exercises.day10_loading_strategies
+```
+
+Use a fresh Session for each experiment so the identity map does not carry loaded objects between measurements. Attach a `before_cursor_execute` listener to the Session's connection, count SELECT statements during the experiment and remove the listener in a `finally` block. Connection checkout and pool health checks occur before listener registration. The simple SELECT-prefix detector is appropriate for these queries; it is not a general SQL parser.
+
+The N+1 pattern arises when one parent query is followed by additional queries during relationship access. For simple many-to-one loading, the identity map can reuse an already-loaded company object. Assuming references are retained and no expiration or other queries intervene, N applications sharing C companies can require 1+C SELECTs, not necessarily 1+N. Lazy loading N separate interview collections generally requires 1+N SELECTs.
+
+| Experiment | Strategy | Related objects | Expected SELECTs for the original seed dataset | Actual SELECTs |
+|---|---|---|---:|---|
+| A | Lazy company | 5 distinct companies across 20 applications | 6 | Pending |
+| B | Joined company | 5 distinct companies across 20 applications | 1 | Pending |
+| C | Select-in interviews | 5 interviews across 20 applications | 2 | Pending |
+| D | Joined interviews | 5 interviews across 20 applications | 1 | Pending |
+| E | Raise company | 0; one application and expected exception | 1 | Pending |
+
+The expected values are illustrative, based on the previously reported seed dataset and assuming all five companies are referenced, the data has not changed, and select-in loading uses a single batch. Record actual application counts, related-record counts and SELECT counts from the local run; do not present the illustrative values as measured results. A query-count reduction alone does not prove a runtime improvement.
+
+### Relationship-Based Repository Queries
+
+The Day 10 application repository refactor uses query-level `joinedload(Application.company, innerjoin=True)` for collection and single-record retrieval. The inner join is appropriate because `company_id` is a non-null foreign key. The repository continues to filter all application queries by the configured user ID and order collections by application ID.
+
+```python
+stmt = (
+    select(Application)
+    .options(joinedload(Application.company, innerjoin=True))
+    .where(Application.user_id == self.user_id)
+    .order_by(Application.id)
+)
+applications = self.db.scalars(stmt).all()
+```
+
+Response construction reads `application.company.name` while retaining the same dictionary keys, status values and IST timestamps. The previous explicit JOIN selected just the company name; the new joined eager loader normally loads the complete Company object. This is a consistency and object-navigation improvement, not a claim of fewer SELECTs than the previous collection query.
+
+Creation and update resolve the Company through the existing PostgreSQL `INSERT ... ON CONFLICT DO NOTHING ... RETURNING` implementation and assign `application.company` (via the prepared data dictionary), rather than only setting `company_id`. The unit of work synchronizes the foreign key during flush. Changing only a foreign key can leave an already-loaded relationship stale until refresh or expiration.
+
+After flushing a write, the scoped retrieval helper can execute an eager-loading query with `populate_existing=True` to refresh the scalar attributes and loaded company from the current transaction. Flush pending changes first; populating existing objects can overwrite unflushed state. This explicit post-write query replaces the previous refresh path and is not a claim that every write now uses fewer queries.
+
+The repository continues to insert status history directly using its application foreign key, avoiding unnecessary loading of the whole history collection. The database uniqueness constraint and conflict-aware insertion remain authoritative for concurrent company creation. Repositories still flush without committing, preserving request-level transaction ownership.
+
+The PostgreSQL interview repository retains its existing ownership-scoped `IN (SELECT ...)` queries: its response only needs `application_id`, not the full parent object. A relationship-based `.has()` predicate could produce a correlated EXISTS query, but no change is needed simply to use the new mapping. Compare execution plans in a later performance milestone.
+
+No API endpoint, response schema, priority exposure or migration revision is introduced by this refactor.
 
 ### Dependency Injection
 
@@ -1035,6 +1205,7 @@ CareerFlow includes:
 - Concurrent company creation tests.
 - PostgreSQL constraint tests.
 - Alembic migration lifecycle tests.
+- Day 10: ORM relationship navigation, cascade and loading strategy tests.
 
 ### Test Isolation
 
@@ -1071,7 +1242,7 @@ The migration fixtures:
 - Use raw SQL to insert historical-schema test records independently of the latest ORM model.
 - Remove test data during teardown through a downgrade to base.
 
-The revised teardown additionally upgrades the empty schema back to head, so the intended final state after a successful test run is a clean, fully migrated database. This teardown adjustment requires a final rerun to confirm its behavior.
+The revised teardown additionally upgrades the empty schema back to head, so the intended final state after a successful test run is a clean, fully migrated database. The learner subsequently confirmed the Day 9 final regression and schema checks after this adjustment; the Day 10 regression will verify the behavior again.
 
 Because the migration tests execute destructive schema changes, do not run them concurrently against the same database or use a database containing valuable data.
 
@@ -1094,6 +1265,37 @@ The nine migration test functions produce fourteen collected cases because the p
 
 The priority validation cases verify values 1, 2 and 3, rejected values 0 and 4 (SQLSTATE `23514`), and rejected NULL (SQLSTATE `23502`). They also verify that failed updates leave the existing priority unchanged.
 
+### ORM Relationship Integration Tests (Day 10)
+
+The Day 10 test implementation is intended for `tests/integration/test_relationships.py`. It reuses the existing `pg_db`, `pg_user`, `pg_app_repo`, `pg_int_repo`, application/interview payload and record fixtures. The regular dedicated `careerflow_test` database is used, not the destructive migration test database.
+
+| Test category | Collected cases in supplied implementation |
+|---|---:|
+| Navigation in both directions across four relationship pairs | 8 |
+| Empty interview collection | 1 |
+| Bidirectional synchronization and persisted foreign key reassignment | 1 |
+| Application deletion cascades interviews (loaded/unloaded) | 2 |
+| Application deletion cascades status history (loaded/unloaded) | 2 |
+| User deletion restricted (loaded/unloaded) | 2 |
+| Company deletion restricted (loaded/unloaded) | 2 |
+| Joined company query count | 1 |
+| Select-in interview query count | 1 |
+| **Total** | **20** |
+
+The 16 test functions collect 20 cases because four deletion tests are parametrized to exercise both loaded and unloaded relationship collections. They check that unrelated records survive cascade deletion and that restricted deletes fail with the intended PostgreSQL foreign key SQLSTATE `23503` and named constraint.
+
+Test setup flushes pending records and clears the identity map using `expunge_all()` before reloading ORM objects. This verifies navigation using database-backed state rather than merely testing relationships previously assigned in Python. Clearing the identity map does not commit or roll back the current transaction. Reusing the same Session permits visibility of uncommitted fixture records.
+
+Expected integrity violations are isolated with `Session.begin_nested()` SAVEPOINTs. The exception must propagate through the nested transaction context manager before being caught by `pytest.raises`, allowing rollback to the savepoint and preserving the outer test transaction. Verify the parent and dependent records still exist after the rejected operation.
+
+Query-count tests deliberately use distinct companies or separate interview collections, compare lazy and eager results, clear the identity map between measurements and scope the event listener to the measured connection. Expected assertions are four versus one SELECT for three distinct companies, and four versus two SELECTs for three application interview collections. They also verify the returned data, including an application with no interviews.
+
+```bash
+uv run pytest tests/integration/test_relationships.py -v
+```
+
+The expected result is 20 passing cases. Execution and final regression results are pending; the supplied test code has not yet been independently run or reviewed as committed source.
+
 ### Running the Tests
 
 Run the existing non-PostgreSQL regression suite:
@@ -1106,6 +1308,12 @@ Run migration lifecycle tests:
 
 ```bash
 uv run pytest tests/integration/test_migrations.py -v
+```
+
+Run the Day 10 relationship integration tests:
+
+```bash
+uv run pytest tests/integration/test_relationships.py -v
 ```
 
 Run PostgreSQL integration tests:
@@ -1225,7 +1433,35 @@ A lock timeout is not an expected foreign key violation and must not be counted 
 | Uncovered statements | 21 |
 | Statement coverage | 97% (rounded) |
 
-The counts reflect the reported Day 9 local regression run before the final migration teardown adjustment. The final rerun and schema-consistency verification are pending.
+The numerical counts above are the reported Day 9 baseline. The learner subsequently confirmed final regression and all three schema consistency checks after the migration teardown adjustment. Day 10 final counts and coverage have not yet been supplied.
+
+### Day 10 Verification Status
+
+| Verification | Status / target |
+|---|---|
+| Mapper configuration | Learner-reported pass |
+| Development database Alembic check (Task 10.1) | Learner-reported no new upgrade operations |
+| Existing regression after mapping changes (Task 10.1) | Learner-reported pass; exact count and coverage not supplied |
+| Corrected models and final repository source review | Pending |
+| Loading experiments A–E | Actual counts pending |
+| New relationship tests | Target: 20/20 passing |
+| Complete Python regression | Target: 250+ passing, no skipped required integration tests |
+| Application statement coverage | Target: at least 97% rounded |
+| PostgreSQL constraint checks | Target: 16/16 passing |
+| Final schema consistency | Target: all three databases, no new upgrade operations |
+
+The target of 250 Python tests assumes the 230-test baseline plus 20 new relationship cases, with no other tests added or removed. These targets are not achieved metrics until the actual local run is recorded. Coverage percentages in the following component table remain the Day 9 baseline.
+
+Run final verification:
+
+```bash
+uv run pytest --cov=app --cov-report=term-missing
+DB_NAME=careerflow uv run alembic check
+DB_NAME=careerflow_test uv run alembic check
+DB_NAME=careerflow_migration_test uv run alembic check
+```
+
+Run the existing constraint test script in a correctly seeded disposable database as described above. Inspect PASS/FAIL counts. Ensure `TEST_DATABASE_URL` is configured and the full Python suite has not silently skipped required PostgreSQL tests. Do not reset a valuable database to obtain a clean test run.
 
 ### Coverage by Component
 
@@ -1271,6 +1507,7 @@ These SQL constraint tests are separate from the 230 Python tests. The migration
 | Day 7 | 183 |
 | Day 8 | 216 |
 | Day 9 | 230 |
+| Day 10 | Pending (target: 250+) |
 
 Day 8 increased the passing Python test count by 33 and expanded coverage to the PostgreSQL persistence layer.
 
@@ -1287,6 +1524,7 @@ Day 9 added fourteen migration test cases, increasing the reported passing Pytho
 | 7 | Interview management and cross-entity business rules |
 | 8 | SQLAlchemy ORM and PostgreSQL persistence |
 | 9 | Alembic migrations and schema lifecycle testing |
+| 10 | ORM relationships, loading strategies and relationship integration tests (in progress) |
 
 ### Day 8 Accomplishments
 
@@ -1324,7 +1562,23 @@ Day 9 added fourteen migration test cases, increasing the reported passing Pytho
 - Maintained 97% rounded application statement coverage.
 - Re-ran all sixteen existing PostgreSQL constraint tests successfully.
 
-The final schema-consistency recheck and post-cleanup-change regression run are pending.
+The learner subsequently confirmed the final schema consistency recheck and post-cleanup regression run. Day 9 is officially completed.
+
+### Day 10 Accomplishments — Implementation Scope
+
+- Eight typed bidirectional relationship attributes across five existing models.
+- Forward references, type-checking imports and declarative registry configuration.
+- Coordination of ORM delete cascades with PostgreSQL CASCADE and RESTRICT policies.
+- Lazy, joined, select-in and raise loading experiments with scoped SELECT counting.
+- Identity-map-aware investigation of the N+1 query pattern.
+- Joined eager loading of application companies and consistent response construction.
+- Relationship assignment and foreign key synchronization on flush.
+- Preservation of existing repository interfaces, ownership scoping, status history and shared transaction ownership.
+- Retention of efficient interview repository queries without unnecessary parent loading.
+- Sixteen relationship test functions with twenty intended collected cases, including loaded/unloaded cascade paths, savepoint-isolated restriction tests and query-count assertions.
+- No schema migration required for ORM-only relationship configuration.
+
+The relationship mapping and its initial local checks have been reported successful. The remaining code was supplied for implementation; final source review, experimental counts and regression execution remain pending. This milestone section describes the supplied implementation scope rather than claiming that Day 10 is officially closed.
 
 ## Current Limitations
 
@@ -1337,7 +1591,7 @@ The final schema-consistency recheck and post-cleanup-change regression run are 
 - Database-level modification timestamp automation is not implemented.
 - Pagination, filtering, sorting, and search are not implemented.
 - Repository contracts currently use Pydantic schemas and dictionaries.
-- Advanced ORM relationships and loading strategies have not yet been introduced.
+- Basic ORM relationships and loading strategies are introduced in the Day 10 implementation; final integration verification remains pending. More advanced mappings and workload-specific performance tuning remain future work.
 - Database health checks are not implemented.
 - Background jobs and interview reminders are not implemented.
 - Statement coverage does not guarantee exhaustive test coverage.
@@ -1347,7 +1601,7 @@ The final schema-consistency recheck and post-cleanup-change regression run are 
 
 ### Database and Persistence
 
-- SQLAlchemy ORM relationships.
+- Further ORM relationship optimization after validating the Day 10 implementation.
 - Advanced transaction management.
 - Database isolation levels.
 - Concurrency control.
@@ -1429,6 +1683,12 @@ The project demonstrates practical backend software engineering concepts, includ
 - Database upgrade, downgrade, re-upgrade, and data preservation testing.
 - Server defaults, named CHECK constraints, and schema drift detection.
 - Database lock diagnosis and transaction cleanup.
+- Typed bidirectional ORM relationships and circular import prevention.
+- Lazy, joined, select-in and raise loading strategies.
+- N+1 detection, identity map behavior and SQL execution-event counting.
+- Collection result uniquification and relationship/foreign key synchronization.
+- ORM cascade versus database cascade semantics.
+- Savepoint-isolated integrity tests and loaded/unloaded deletion verification.
 
 A standalone Python Protocol exercise is also available at:
 

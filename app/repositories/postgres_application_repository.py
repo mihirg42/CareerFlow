@@ -2,12 +2,14 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from sqlalchemy.dialects.postgresql import insert
 
 from app.models.application import Application
 from app.models.company import Company
-from app.models.application_status_history import ApplicationStatusHistory
+from app.models.application_status_history import (
+    ApplicationStatusHistory,
+)
 
 from app.repositories.base import BaseApplicationRepository
 
@@ -28,11 +30,29 @@ class PostgresApplicationRepository(BaseApplicationRepository):
         self.db = db
         self.user_id = user_id
 
-    def _get_model(self, app_id: int) -> Application:
-        stmt = select(Application).where(
-            Application.id == app_id,
-            Application.user_id == self.user_id,
+    def _get_model(
+        self,
+        app_id: int,
+        *,
+        populate_existing: bool = False,
+    ) -> Application:
+
+        stmt = (
+            select(Application)
+            .options(
+                joinedload(
+                    Application.company,
+                    innerjoin=True,
+                )
+            )
+            .where(
+                Application.id == app_id,
+                Application.user_id == self.user_id,
+            )
         )
+
+        if populate_existing:
+            stmt = stmt.execution_options(populate_existing=True)
 
         application = self.db.scalars(stmt).one_or_none()
 
@@ -41,7 +61,11 @@ class PostgresApplicationRepository(BaseApplicationRepository):
 
         return application
 
-    def _get_or_create_company(self, company_name: str) -> Company:
+    def _get_or_create_company(
+        self,
+        company_name: str,
+    ) -> Company:
+
         stmt = (
             insert(Company)
             .values(name=company_name)
@@ -62,13 +86,14 @@ class PostgresApplicationRepository(BaseApplicationRepository):
         self,
         application_data: ApplicationCreate | ApplicationUpdate,
     ) -> dict:
+
         data = application_data.model_dump()
 
         company_name = data.pop("company_name")
 
         company = self._get_or_create_company(company_name)
 
-        data["company_id"] = company.id
+        data["company"] = company
 
         if data["job_url"] is not None:
             data["job_url"] = str(data["job_url"])
@@ -78,11 +103,11 @@ class PostgresApplicationRepository(BaseApplicationRepository):
     def _to_dict(
         self,
         application: Application,
-        company_name: str,
     ) -> dict:
+
         return {
             "id": application.id,
-            "company_name": company_name,
+            "company_name": application.company.name,
             "job_title": application.job_title,
             "job_url": application.job_url,
             "status": application.status,
@@ -93,23 +118,13 @@ class PostgresApplicationRepository(BaseApplicationRepository):
             "updated_at": application.updated_at.astimezone(self.IST),
         }
 
-    def _to_dict_with_company(
-        self,
-        application: Application,
-    ) -> dict:
-        company = self.db.get(Company, application.company_id)
-
-        if company is None:
-            raise RuntimeError(f"Company with ID {application.company_id} not found")
-
-        return self._to_dict(application, company.name)
-
     def _record_status_change(
         self,
         app_id: int,
         old_status: ApplicationStatus | None,
         new_status: ApplicationStatus,
     ) -> None:
+
         if old_status == new_status:
             return
 
@@ -123,29 +138,34 @@ class PostgresApplicationRepository(BaseApplicationRepository):
         self.db.flush()
 
     def get_all(self) -> list[dict]:
+
         stmt = (
-            select(Application, Company.name)
-            .join(
-                Company,
-                Application.company_id == Company.id,
+            select(Application)
+            .options(
+                joinedload(
+                    Application.company,
+                    innerjoin=True,
+                )
             )
             .where(Application.user_id == self.user_id)
             .order_by(Application.id)
         )
 
-        rows = self.db.execute(stmt).all()
+        applications = self.db.scalars(stmt).all()
 
-        return [
-            self._to_dict(application, company_name)
-            for application, company_name in rows
-        ]
+        return [self._to_dict(application) for application in applications]
 
     def get_by_id(self, app_id: int) -> dict:
+
         application = self._get_model(app_id)
 
-        return self._to_dict_with_company(application)
+        return self._to_dict(application)
 
-    def create(self, app1: ApplicationCreate) -> dict:
+    def create(
+        self,
+        app1: ApplicationCreate,
+    ) -> dict:
+
         data = self._prepare_data(app1)
 
         application = Application(
@@ -155,7 +175,11 @@ class PostgresApplicationRepository(BaseApplicationRepository):
 
         self.db.add(application)
         self.db.flush()
-        self.db.refresh(application)
+
+        application = self._get_model(
+            application.id,
+            populate_existing=True,
+        )
 
         self._record_status_change(
             application.id,
@@ -163,13 +187,14 @@ class PostgresApplicationRepository(BaseApplicationRepository):
             application.status,
         )
 
-        return self._to_dict_with_company(application)
+        return self._to_dict(application)
 
     def update(
         self,
         app_id: int,
         app1: ApplicationUpdate,
     ) -> dict:
+
         application = self._get_model(app_id)
 
         old_status = application.status
@@ -182,7 +207,11 @@ class PostgresApplicationRepository(BaseApplicationRepository):
         application.updated_at = datetime.now(self.IST)
 
         self.db.flush()
-        self.db.refresh(application)
+
+        application = self._get_model(
+            app_id,
+            populate_existing=True,
+        )
 
         self._record_status_change(
             application.id,
@@ -190,13 +219,14 @@ class PostgresApplicationRepository(BaseApplicationRepository):
             application.status,
         )
 
-        return self._to_dict_with_company(application)
+        return self._to_dict(application)
 
     def update_status(
         self,
         app_id: int,
         status: ApplicationStatus,
     ) -> dict:
+
         application = self._get_model(app_id)
 
         old_status = application.status
@@ -205,7 +235,11 @@ class PostgresApplicationRepository(BaseApplicationRepository):
         application.updated_at = datetime.now(self.IST)
 
         self.db.flush()
-        self.db.refresh(application)
+
+        application = self._get_model(
+            app_id,
+            populate_existing=True,
+        )
 
         self._record_status_change(
             application.id,
@@ -213,9 +247,10 @@ class PostgresApplicationRepository(BaseApplicationRepository):
             application.status,
         )
 
-        return self._to_dict_with_company(application)
+        return self._to_dict(application)
 
     def delete(self, app_id: int) -> None:
+
         application = self._get_model(app_id)
 
         self.db.delete(application)
