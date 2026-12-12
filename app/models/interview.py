@@ -11,10 +11,15 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import ENUM
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base
 from app.schemas.interview import InterviewStatus, InterviewType
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from app.models.application import Application
 
 
 class Interview(Base):
@@ -35,6 +40,7 @@ class Interview(Base):
         ),
         nullable=False,
     )
+    application: Mapped["Application"] = relationship(back_populates="interviews")
     round_number: Mapped[int] = mapped_column(Integer, nullable=False)
     interview_type: Mapped[InterviewType] = mapped_column(
         ENUM(InterviewType, name="interview_type", create_type=False),
@@ -53,8 +59,12 @@ class Interview(Base):
         server_default=InterviewStatus.SCHEDULED.value,
     )
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
     )
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
     )

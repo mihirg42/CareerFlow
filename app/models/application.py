@@ -11,11 +11,19 @@ from sqlalchemy import (
     Date,
     CheckConstraint,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import ENUM
 
 from app.models.base import Base
 from app.schemas.application import ApplicationStatus
+
+from typing import List, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from app.models.user import User
+    from app.models.company import Company
+    from app.models.interview import Interview
+    from app.models.application_status_history import ApplicationStatusHistory
 
 
 class Application(Base):
@@ -41,11 +49,13 @@ class Application(Base):
         ForeignKey("users.id", name="fk_applications_user", ondelete="RESTRICT"),
         nullable=False,
     )
+    user: Mapped["User"] = relationship(back_populates="applications")
     company_id: Mapped[int] = mapped_column(
         Integer,
         ForeignKey("companies.id", name="fk_applications_company", ondelete="RESTRICT"),
         nullable=False,
     )
+    company: Mapped["Company"] = relationship(back_populates="applications")
     job_title: Mapped[str] = mapped_column(String(255), nullable=False)
     job_url: Mapped[str | None] = mapped_column(Text)
     status: Mapped[ApplicationStatus] = mapped_column(
@@ -63,6 +73,13 @@ class Application(Base):
         Integer,
         nullable=False,
         server_default=text("2"),
+    )
+    interviews: Mapped[list["Interview"]] = relationship(
+        back_populates="application", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+    status_history: Mapped[list["ApplicationStatusHistory"]] = relationship(
+        back_populates="application", cascade="all, delete-orphan", passive_deletes=True
     )
     notes: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(

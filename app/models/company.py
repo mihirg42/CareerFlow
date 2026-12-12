@@ -10,9 +10,14 @@ from sqlalchemy import (
     Identity,
     text,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base
+
+from typing import List, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from app.models.application import Application
 
 
 class Company(Base):
@@ -41,7 +46,9 @@ class Company(Base):
     )
 
     website: Mapped[str | None] = mapped_column(Text)
-
+    applications: Mapped[list["Application"]] = relationship(
+        back_populates="company", passive_deletes="all"
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
