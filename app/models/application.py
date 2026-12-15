@@ -17,7 +17,7 @@ from sqlalchemy.dialects.postgresql import ENUM
 from app.models.base import Base
 from app.schemas.application import ApplicationStatus
 
-from typing import List, TYPE_CHECKING
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from app.models.user import User

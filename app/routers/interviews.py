@@ -7,6 +7,8 @@ from app.schemas.interview import (
     InterviewResponse,
     InterviewStatusUpdate,
     InterviewUpdate,
+    ScheduleInterviewRequest,
+    ScheduleInterviewResponse,
 )
 from app.exceptions import (
     ApplicationNotFoundError,
@@ -15,6 +17,7 @@ from app.exceptions import (
     ApplicationNotEligibleForInterviewError,
     DuplicateInterviewRoundError,
     InvalidInterviewScheduleError,
+    InvalidApplicationStatusTransitionError,
 )
 
 router = APIRouter(prefix="/interviews", tags=["Interviews"])
@@ -66,6 +69,42 @@ def create(
         )
     except DuplicateInterviewRoundError as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
+
+
+@router1.post(
+    "/applications/{app_id}/schedule-interview",
+    response_model=ScheduleInterviewResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def schedule_interview(
+    app_id: int,
+    interview: ScheduleInterviewRequest,
+    service: ServiceDep,
+):
+    try:
+        return service.schedule_interview(app_id, interview)
+
+    except ApplicationNotFoundError as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(e),
+        ) from e
+
+    except (
+        ApplicationNotEligibleForInterviewError,
+        DuplicateInterviewRoundError,
+        InvalidApplicationStatusTransitionError,
+    ) as e:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(e),
+        ) from e
+
+    except InvalidInterviewScheduleError as e:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(e),
+        ) from e
 
 
 @router.put("/{interview_id}", response_model=InterviewResponse)

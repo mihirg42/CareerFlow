@@ -1,5 +1,6 @@
 from enum import Enum
 from pydantic import BaseModel, Field, HttpUrl, AwareDatetime
+from app.schemas.application import ApplicationResponse
 
 
 class InterviewType(str, Enum):
@@ -44,3 +45,12 @@ class InterviewResponse(InterviewBase):
     application_id: int = Field(gt=0)
     created_at: AwareDatetime
     updated_at: AwareDatetime
+
+
+class ScheduleInterviewRequest(InterviewBase):
+    pass
+
+
+class ScheduleInterviewResponse(BaseModel):
+    application: ApplicationResponse
+    interview: InterviewResponse

@@ -10,8 +10,9 @@ from app.schemas.interview import (
     InterviewCreate,
     InterviewUpdate,
     InterviewStatus,
+    ScheduleInterviewRequest,
 )
-
+from app.services.application_service import ApplicationService
 from app.schemas.application import ApplicationStatus
 
 from app.exceptions import (
@@ -88,6 +89,42 @@ class InterviewService:
         )
 
         return self.repository.create(interview_data)
+
+    def schedule_interview(
+        self,
+        app_id: int,
+        interview_data: ScheduleInterviewRequest,
+    ) -> dict:
+
+        # Convert the request into the existing create schema.
+        payload = InterviewCreate(
+            application_id=app_id,
+            **interview_data.model_dump(),
+        )
+
+        # Reuse all existing interview creation validations.
+        interview = self.create(payload)
+
+        # Retrieve the parent application.
+        application = self.application_repository.get_by_id(app_id)
+
+        # Transition only when necessary.
+        if application["status"] == ApplicationStatus.SHORTLISTED:
+
+            application_service = ApplicationService(
+                repository=self.application_repository,
+                interview_repository=self.repository,
+            )
+
+            application = application_service.update_status(
+                app_id,
+                ApplicationStatus.INTERVIEW,
+            )
+
+        return {
+            "application": application,
+            "interview": interview,
+        }
 
     def update(
         self,
