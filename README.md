@@ -2,26 +2,29 @@
 
 CareerFlow is a RESTful backend platform for managing job applications, tracking application progress, and scheduling interviews.
 
-Built with FastAPI, PostgreSQL, and SQLAlchemy, it demonstrates layered architecture, relational database design, dependency injection, atomic transactions, schema migrations, and automated testing.
+Built with FastAPI, PostgreSQL, SQLAlchemy, and Alembic, it demonstrates layered architecture, dependency injection, relational database design, atomic transactions, query optimization, schema migrations, and automated testing.
 
 ## Project Status
 
 ![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white)
-![Tests](https://img.shields.io/badge/Tests-279%20passed-brightgreen)
+![Tests](https://img.shields.io/badge/Tests-299%20passed-brightgreen)
 ![Coverage](https://img.shields.io/static/v1?label=Coverage&message=97.26%25&color=brightgreen)
 
 | Metric | Result |
 |---|---:|
-| Development milestone | Day 11 — Atomic transactions (Completed) |
+| Development milestone | Day 12 — Database indexing and query optimization (local technical verification complete) |
 | REST API endpoints | 15 |
 | Database tables | 5 |
 | PostgreSQL ENUM types | 3 |
-| Alembic migrations | 2 |
-| Passing Python tests | 279 |
+| Alembic migrations | 3 |
+| PostgreSQL indexes | 13 (including Alembic version index) |
+| Passing Python tests | 299 |
 | Statement coverage | 97.26% |
 | Failed or skipped tests | 0 |
+| SQL constraint tests | 16/16 passed |
+| Alembic consistency checks | 3/3 passed |
 
 ## Features
 
@@ -52,7 +55,8 @@ Built with FastAPI, PostgreSQL, and SQLAlchemy, it demonstrates layered architec
 - Concurrency-safe company deduplication using `ON CONFLICT`.
 - Database-level constraints and cascading deletion.
 - Version-controlled schema migrations.
-- Unit, API, database, migration, and transaction integration tests.
+- Workload-oriented B-tree indexes and execution-plan benchmarking.
+- Unit, API, database, migration, transaction, and index integration tests.
 
 ## Technology Stack
 
@@ -109,9 +113,16 @@ CareerFlow/
 │   └── main.py              # FastAPI entry point
 ├── alembic/                 # Database migrations
 ├── database/                # SQL scripts and constraint tests
-├── exercises/               # Engineering experiments
+├── exercises/
+│   ├── day11_transactions.py
+│   ├── day12_indexes.sql
+│   └── day12_index_results.md
 ├── tests/
-│   └── integration/        # PostgreSQL integration tests
+│   └── integration/
+│       ├── test_transactions.py
+│       ├── test_indexes.py
+│       ├── test_migrations.py
+│       └── ...
 ├── .env.example
 ├── alembic.ini
 ├── pytest.ini
@@ -182,7 +193,7 @@ Application priority is currently supported at the database and ORM layers.
 |---|---|
 | 404 | Resource not found |
 | 409 | Business rule violation or duplicate interview round |
-| 422 | Invalid request or interview schedule |
+| 422 | Invalid request, non-positive scheduling application ID, or interview schedule |
 
 ## Business Rules
 
@@ -203,8 +214,7 @@ stateDiagram-v2
     OFFERED --> WITHDRAWN
 ```
 
-Actual status changes automatically create history records.
-Retaining the current status does not create redundant history.
+Actual status changes automatically create history records. Retaining the current status does not create redundant history.
 
 ### Interview Rules
 
@@ -233,13 +243,11 @@ flowchart TD
     G --> H
 ```
 
-The database dependency owns transaction completion.
-Services and repositories do not commit independently.
+The database dependency owns transaction completion. Services and repositories do not commit independently.
 
 ```python
 def get_db():
     db = SessionLocal()
-
     try:
         yield db
         db.commit()
@@ -250,14 +258,7 @@ def get_db():
         db.close()
 ```
 
-PostgreSQL transactions provide ACID guarantees:
-
-- **Atomicity:** related writes succeed or fail together.
-- **Consistency:** database constraints preserve valid data.
-- **Isolation:** concurrent transactions follow the configured isolation level.
-- **Durability:** committed changes survive failures under normal database durability guarantees.
-
-### Transaction Operations
+PostgreSQL transactions provide ACID guarantees: atomicity, consistency, isolation, and durability under the configured database settings.
 
 | Operation | Purpose |
 |---|---|
@@ -271,7 +272,7 @@ PostgreSQL transactions provide ACID guarantees:
 ## Atomic Interview Scheduling
 
 ```http
-POST /applications/{id}/schedule-interview
+POST /applications/{app_id}/schedule-interview
 ```
 
 Example request:
@@ -288,11 +289,11 @@ Example request:
 
 The endpoint performs the following operations within one transaction:
 
-1. Validate application ownership and eligibility.
+1. Validate the positive application ID, ownership, and eligibility.
 2. Validate the interview schedule and round number.
 3. Create the interview.
 4. Transition SHORTLISTED applications to INTERVIEW.
-5. Record application status history.
+5. Record application status history when the status changes.
 6. Return the application and interview records.
 
 ```mermaid
@@ -306,17 +307,15 @@ flowchart TD
     F --> G
 ```
 
-If any operation fails, all uncommitted changes are rolled back.
-
-Applications already in INTERVIEW can receive additional interview rounds without redundant status history.
+If any operation fails, all uncommitted changes are rolled back. Applications already in INTERVIEW can receive additional rounds without redundant status history.
 
 The existing `POST /interviews` endpoint retains its original behaviour and does not automatically update application status.
 
+Day 12 adds FastAPI path validation using `Annotated[int, Path(gt=0)]`. Zero, negative, and non-integer scheduling application IDs return HTTP 422.
+
 ## ORM Relationships and Query Optimization
 
-SQLAlchemy models define typed, bidirectional relationships between users, companies, applications, interviews, and status history.
-
-The application repository uses joined eager loading for company retrieval.
+SQLAlchemy models define typed, bidirectional relationships between users, companies, applications, interviews, and status history. The application repository uses joined eager loading for company retrieval.
 
 Loading strategy experiments were conducted using 21 applications, four distinct companies, and five interview records.
 
@@ -329,6 +328,54 @@ Loading strategy experiments were conducted using 21 applications, four distinct
 | Raise loading experiment | 1 |
 
 These measurements demonstrate query-count differences rather than execution-time improvements.
+
+## Database Indexing and Benchmarks
+
+Day 12 adds four non-unique PostgreSQL B-tree indexes through SQLAlchemy metadata and Alembic revision `7b71f9b5c51a`.
+
+| Index | Columns | Purpose |
+|---|---|---|
+| `ix_applications_user_id_id` | `(user_id, id)` | User-scoped listing in ID order |
+| `ix_applications_user_id_status` | `(user_id, status)` | User-scoped status filtering planned for a subsequent milestone |
+| `ix_applications_company_id` | `(company_id)` | Company lookup and referencing foreign key checks |
+| `ix_application_status_history_application_id` | `(application_id)` | History retrieval and cascading deletion |
+
+The existing unique interview index on `(application_id, round_number)` supports application-scoped interview lookups. A standalone `user_id` index and additional chronological interview indexes are deferred until workload measurements justify them.
+
+### Benchmark Setup
+
+- 100,000 synthetic application records in a temporary table.
+- 1,000 users, 100 companies, and all six application statuses.
+- Deterministic applied dates across 2025 and varied salary values.
+- `EXPLAIN (ANALYZE, BUFFERS)` for actual plans and execution measurements.
+- Dedicated `careerflow_test` database and a single connection.
+
+### Observed PostgreSQL Performance
+
+| Experiment | Before (ms) | After (ms) | Observed result |
+|---|---:|---:|---|
+| A — Indexed user lookup | 14.558 | 0.138 | Sequential scan replaced by bitmap scan; 99.05% lower execution time |
+| C — User and WITHDRAWN status | 0.097 | 0.048 | Composite index reduces heap blocks from 100 to 34; 50.52% lower execution time |
+| D — Ordered top 10 | 0.118 | 0.045 | Composite date index removes explicit sort; 61.86% lower execution time |
+| E — Indexed-column retrieval | 0.052 | 0.015 | VACUUM enables index-only scan with zero heap fetches; 71.15% lower execution time |
+| F — Insert 10,000 rows | 8.738 | 30.486 | Four additional benchmark indexes increase INSERT execution time by 248.89% |
+
+Experiment B returned 100 rows using a bitmap scan (0.052 ms) and 90,000 rows using a sequential scan (13.854 ms). This demonstrates selectivity-dependent plan selection, not a speedup between equivalent queries.
+
+In Experiment F, index storage increased from 2,208 kB to 6,480 kB. The four experimental secondary indexes differ from the four deployed CareerFlow indexes. The INSERT benchmark excludes commit latency.
+
+### Benchmark Limitations
+
+These are single-run local observations, not five-run medians or production latency guarantees. The synthetic dataset correlates user ID and status. Experiment C's reversed-column configuration used `APPLIED` rather than `WITHDRAWN`, so its timing is not directly comparable with configurations 1 and 2. Consistent predicates and repeated trials are required for rigorous comparisons.
+
+Run from the project root:
+
+```bash
+psql -X -h localhost -U careerflow_user -d careerflow_test \
+    -v ON_ERROR_STOP=1 -f exercises/day12_indexes.sql
+```
+
+Detailed measurements: [Day 12 index results](exercises/day12_index_results.md).
 
 ## Transaction Experiments
 
@@ -344,8 +391,6 @@ The experiments in `exercises/day11_transactions.py` demonstrate:
 | Autoflush | ORM queries flush pending writes unless autoflush is disabled |
 
 All six experiments produced their expected results locally.
-
-Run:
 
 ```bash
 uv run python -m exercises.day11_transactions
@@ -372,23 +417,21 @@ uv sync
 
 ### Database Setup
 
-Create a PostgreSQL role and three separate databases using an administrative account:
+Create a PostgreSQL role and three separate databases using an administrative account. Run CREATE DATABASE statements outside an explicit transaction.
 
 ```sql
 CREATE ROLE careerflow_user
 WITH LOGIN PASSWORD 'your_password';
 
 CREATE DATABASE careerflow OWNER careerflow_user;
-
 CREATE DATABASE careerflow_test OWNER careerflow_user;
-
 CREATE DATABASE careerflow_migration_test OWNER careerflow_user;
 ```
 
 | Database | Purpose |
 |---|---|
 | `careerflow` | Development |
-| `careerflow_test` | Integration and transaction testing |
+| `careerflow_test` | Integration, transaction, and index testing |
 | `careerflow_migration_test` | Destructive migration testing |
 
 Never run destructive tests against development or production databases.
@@ -407,15 +450,11 @@ DB_PORT=5432
 DB_NAME=careerflow
 DB_USER=careerflow_user
 DB_PASSWORD=your_password
-
 DEV_USER_ID=1
-
 TEST_DATABASE_URL=postgresql+psycopg://careerflow_user:your_password@localhost:5432/careerflow_test
 ```
 
-Replace the example credentials with valid local values.
-
-Never commit `.env` or database credentials.
+Replace example credentials with valid local values. URL-encode reserved characters in the test connection URL as necessary. Never commit `.env` or database credentials.
 
 ### Initialize Databases
 
@@ -427,10 +466,7 @@ DB_NAME=careerflow_test uv run alembic upgrade head
 DB_NAME=careerflow_migration_test uv run alembic upgrade head
 ```
 
-Alembic is the primary schema initialization mechanism.
-Do not execute the historical `database/schema.sql` before the initial migration.
-
-Existing databases without Alembic revision tracking require schema reconciliation before stamping or upgrading.
+Alembic is the primary schema initialization mechanism. Do not execute the historical `database/schema.sql` before the initial migration. Existing databases without Alembic revision tracking require schema reconciliation before stamping or upgrading.
 
 ### Create a Development User
 
@@ -438,25 +474,17 @@ Execute against the development database:
 
 ```sql
 INSERT INTO users (email, password_hash, full_name)
-VALUES (
-    'developer@example.com',
-    'authentication-disabled',
-    'Development User'
-)
+VALUES ('developer@example.com', 'authentication-disabled', 'Development User')
 ON CONFLICT (email) DO NOTHING;
 ```
 
 Retrieve the user ID:
 
 ```sql
-SELECT id
-FROM users
-WHERE email = 'developer@example.com';
+SELECT id FROM users WHERE email = 'developer@example.com';
 ```
 
-Set `DEV_USER_ID` to the returned value.
-
-Authentication is not yet implemented. The placeholder password hash is intended for local development only.
+Set `DEV_USER_ID` to the returned value. Authentication is not yet implemented; the placeholder password hash is for local development only.
 
 ### Start the Application
 
@@ -470,28 +498,21 @@ uv run uvicorn app.main:app --reload
 
 ## Database Migrations
 
-Alembic manages schema evolution through version-controlled revisions.
+| Revision | Purpose |
+|---|---|
+| `8ef9ff3bc698` | Initial database schema |
+| `1b175e72bdb1` | Application priority column |
+| `7b71f9b5c51a` | Four query optimization indexes (current head) |
 
 ```bash
-# Apply migrations
 uv run alembic upgrade head
-
-# Inspect current revision
 uv run alembic current
-
-# View migration history
 uv run alembic history
-
-# Detect schema drift
 uv run alembic check
-
-# Generate a migration
 uv run alembic revision --autogenerate -m "description"
 ```
 
-Existing migrations cover the initial schema and the application priority column.
-
-Migration tests verify upgrades, downgrades, schema reconstruction, constraints, and data preservation.
+Migration tests verify upgrades, downgrades, schema reconstruction, constraints, index definitions, and preservation of existing data.
 
 ## Testing
 
@@ -513,33 +534,26 @@ uv run pytest tests/integration -v
 # Transaction integration tests
 uv run pytest tests/integration/test_transactions.py -v
 
+# Index integration tests
+uv run pytest tests/integration/test_indexes.py -v
+
 # Migration tests
 uv run pytest tests/integration/test_migrations.py -v
 ```
 
-Integration tests require a configured `TEST_DATABASE_URL` and migrated test databases.
-
-Run tests sequentially when using shared disposable databases.
+Integration tests require a configured `TEST_DATABASE_URL` and migrated test databases. Run tests sequentially when using shared disposable databases.
 
 ### Transaction Testing
 
-The transaction suite contains 29 collected test cases covering:
+The transaction suite contains 29 collected test cases covering commit and rollback, cross-Session visibility, context managers, integrity-error recovery, SAVEPOINTs, application/company creation rollback, status history rollback, application deletion rollback, atomic scheduling, duplicate rounds, request validation, and ownership isolation.
 
-- Commit and rollback.
-- Transaction visibility across Sessions.
-- Transaction context managers.
-- Recovery after integrity violations.
-- Nested transactions and SAVEPOINTs.
-- Application and company creation rollback.
-- Status history rollback.
-- Application deletion rollback.
-- Atomic interview scheduling.
-- Duplicate interview prevention.
-- Request validation and ownership isolation.
+Failure injection uses pytest monkeypatching to raise exceptions after real database operations. Rollback is handled by the actual request dependency and verified through independent Sessions.
 
-Failure injection uses pytest monkeypatching to raise exceptions after real database operations.
+### Index and Migration Testing
 
-Rollback is handled by the actual request dependency and verified through independent Sessions.
+Day 12 adds 16 index integration cases and four migration cases, covering index existence, column order, non-unique B-tree definitions, existing constraints, absence of a redundant standalone user index, repository correctness, and invalid scheduling path IDs. Migration tests exercise index upgrade, downgrade, re-upgrade, metadata consistency, and data preservation across all five application tables.
+
+The tests do not require a specific planner scan type or enforce fragile execution-time thresholds.
 
 ### SQL Constraint Tests
 
@@ -564,29 +578,29 @@ DB_NAME=careerflow_migration_test uv run alembic check
 
 ## Test Results
 
-Latest reported local Python regression:
-
-```text
-279 passed in 7.51s
-```
+Latest reported local Python regression: **299 passed, zero failures or skips.**
 
 | Metric | Result |
 |---|---:|
-| Passing tests | 279 |
+| Passing tests | 299 |
 | Failed tests | 0 |
 | Skipped tests | 0 |
-| Migration test cases | 14 |
+| Migration test cases | 18 |
 | Relationship test cases | 20 |
 | Transaction test cases | 29 |
-| Executable statements | 730 |
-| Covered statements | 710 |
+| Index integration test cases | 16 |
+| Executable statements | 731 |
+| Covered statements | 711 |
 | Uncovered statements | 20 |
 | Statement coverage | 97.26% |
+
+Test category counts are included in the overall total, not additional tests.
 
 ### Coverage by Component
 
 | Component | Coverage |
 |---|---:|
+| Database configuration | 91% |
 | Database Session management | 100% |
 | Dependency injection | 96% |
 | ORM models | 100% |
@@ -595,26 +609,31 @@ Latest reported local Python regression:
 | PostgreSQL interview repository | 99% |
 | Application router | 100% |
 | Interview router | 83% |
+| Application schemas | 97% |
+| Interview schemas | 100% |
 | Application service | 100% |
 | Interview service | 96% |
 | **Overall** | **97.26%** |
 
 ### Day 11 — Final Verification
 
+Day 11 established 279 passing Python tests, 29 transaction test cases, 97.26% statement coverage, 16/16 SQL constraint tests, 3/3 Alembic checks, and six successful transaction experiments.
+
+[Day 11 implementation](https://github.com/mihirg42/CareerFlow/commit/914ada971ae4a57056253be9b9eb9e5daf995d00)
+
+### Day 12 — Local Technical Verification
+
 | Verification | Result |
 |---|---:|
-| Python regression tests | 279/279 passed |
-| Transaction integration tests | 29/29 passed |
-| Statement coverage | 97.26% |
-| PostgreSQL constraint tests | 16/16 passed |
-| Alembic schema consistency checks | 3/3 passed |
+| Python regression | 299/299 passed |
+| New index and migration tests | 20/20 passed |
+| SQL constraint tests | 16/16 passed |
+| Alembic consistency checks | 3/3 passed |
 | Failed or skipped tests | 0 |
-| Transaction experiments | 6/6 passed |
-| New migrations required | None |
+| New indexes | 4 |
+| Statement coverage | 711/731 (97.26%) |
 
-Day 11 is complete. All local verification checks passed.
-
-[Day 11 implementation](https://github.com/mihirg42/CareerFlow/commit/325733182e7cc9737a1332c7ab72b2b249c6e8e6)
+Results are developer-reported local verification. Runtime tests have not been independently reproduced. Repeated benchmark trials with consistent predicates and final source review remain pending.
 
 ## Development Milestones
 
@@ -629,6 +648,7 @@ Day 11 is complete. All local verification checks passed.
 | 9 | Alembic migrations | 230 |
 | 10 | ORM relationships and loading strategies | 250 |
 | 11 | Atomic workflows and transaction testing | 279 |
+| 12 | Database indexing and query optimization | 299 (local verification) |
 
 ## Current Limitations
 
@@ -637,6 +657,7 @@ Day 11 is complete. All local verification checks passed.
 - Concurrent status transitions require additional concurrency control.
 - Application priority is not exposed through the API.
 - Pagination, filtering, sorting, and search are pending.
+- Benchmark results are synthetic single-run observations, not production performance guarantees.
 - Database health monitoring is not implemented.
 - The application is not yet production-ready.
 
@@ -651,7 +672,7 @@ Day 11 is complete. All local verification checks passed.
 - [x] Alembic migrations
 - [x] ORM relationships and eager loading
 - [x] Atomic transactions and failure injection
-- [ ] Database indexing and query optimization
+- [x] Database indexing and query optimization (local implementation)
 - [ ] Pagination, filtering, and sorting
 - [ ] JWT authentication and authorization
 - [ ] Concurrency control
@@ -667,7 +688,7 @@ Day 11 is complete. All local verification checks passed.
 
 **Mihir Gupta**
 
-B.Tech, Electrical Engineering
+B.Tech, Electrical Engineering  
 Indian Institute of Technology Kanpur
 
 [GitHub](https://github.com/mihirg42)

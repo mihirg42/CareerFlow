@@ -10,6 +10,7 @@ from sqlalchemy import (
     ForeignKey,
     Date,
     CheckConstraint,
+    Index,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import ENUM
@@ -40,6 +41,20 @@ class Application(Base):
         CheckConstraint(
             "priority BETWEEN 1 AND 3",
             name="chk_applications_priority",
+        ),
+        Index(
+            "ix_applications_user_id_id",
+            "user_id",
+            "id",
+        ),
+        Index(
+            "ix_applications_user_id_status",
+            "user_id",
+            "status",
+        ),
+        Index(
+            "ix_applications_company_id",
+            "company_id",
         ),
     )
 

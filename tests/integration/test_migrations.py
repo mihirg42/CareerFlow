@@ -14,6 +14,7 @@ from app.db.config import get_database_url
 
 INITIAL_REVISION = "8ef9ff3bc698"
 PRIORITY_REVISION = "1b175e72bdb1"
+INDEX_REVISION = "7b71f9b5c51a"
 
 MIGRATION_DATABASE = "careerflow_migration_test"
 
@@ -206,9 +207,9 @@ def clean_migration_db(
         None,
         INITIAL_REVISION,
         PRIORITY_REVISION,
+        INDEX_REVISION,
     }:
         raise RuntimeError(f"Unexpected migration revision: {revision}")
-
     if revision is None:
         existing_tables = set(inspect(migration_engine).get_table_names())
 
@@ -353,7 +354,7 @@ def test_priority_migration_adds_column(latest_schema):
 
     assert "chk_applications_priority" in constraint_names
 
-    assert get_current_revision(latest_schema) == PRIORITY_REVISION
+    assert get_current_revision(latest_schema) == INDEX_REVISION
 
 
 # ==========================================
@@ -579,6 +580,314 @@ def test_schema_can_be_reconstructed(
 
     assert "priority" in get_application_columns(latest_schema)
 
-    assert get_current_revision(latest_schema) == PRIORITY_REVISION
+    assert get_current_revision(latest_schema) == INDEX_REVISION
 
     command.check(migration_config)
+
+
+# ==========================================
+# Day 12: Index migration tests
+# ==========================================
+
+
+EXPECTED_OPTIMIZATION_INDEXES = {
+    "applications": {
+        "ix_applications_company_id": [
+            "company_id",
+        ],
+        "ix_applications_user_id_id": [
+            "user_id",
+            "id",
+        ],
+        "ix_applications_user_id_status": [
+            "user_id",
+            "status",
+        ],
+    },
+    "application_status_history": {
+        "ix_application_status_history_application_id": [
+            "application_id",
+        ],
+    },
+}
+
+
+def assert_optimization_indexes(engine, present=True):
+    inspector = inspect(engine)
+
+    for table_name, expected_indexes in EXPECTED_OPTIMIZATION_INDEXES.items():
+        actual_indexes = {
+            index["name"]: index
+            for index in inspector.get_indexes(
+                table_name,
+                schema="public",
+            )
+        }
+
+        for index_name, columns in expected_indexes.items():
+            if present:
+                assert index_name in actual_indexes
+
+                index = actual_indexes[index_name]
+
+                assert index["column_names"] == columns
+                assert index["unique"] is False
+
+            else:
+                assert index_name not in actual_indexes
+
+
+@pytest.fixture
+def priority_schema(
+    migration_config,
+    clean_migration_db,
+):
+    command.upgrade(
+        migration_config,
+        PRIORITY_REVISION,
+    )
+
+    assert get_current_revision(clean_migration_db) == PRIORITY_REVISION
+
+    return clean_migration_db
+
+
+# ==========================================
+# Test 17: Upgrade creates optimization indexes
+# ==========================================
+
+
+def test_index_migration_upgrade(
+    migration_config,
+    priority_schema,
+):
+    # Verify the indexes do not exist before upgrading.
+    assert_optimization_indexes(
+        priority_schema,
+        present=False,
+    )
+
+    command.upgrade(
+        migration_config,
+        INDEX_REVISION,
+    )
+
+    assert_optimization_indexes(
+        priority_schema,
+        present=True,
+    )
+
+    assert get_current_revision(priority_schema) == INDEX_REVISION
+
+    assert "priority" in get_application_columns(priority_schema)
+
+    assert get_database_enums(priority_schema) == EXPECTED_ENUMS
+
+
+# ==========================================
+# Test 18: Downgrade removes optimization indexes
+# ==========================================
+
+
+def test_index_migration_downgrade(
+    migration_config,
+    latest_schema,
+):
+    assert_optimization_indexes(
+        latest_schema,
+        present=True,
+    )
+
+    command.downgrade(
+        migration_config,
+        PRIORITY_REVISION,
+    )
+
+    assert_optimization_indexes(
+        latest_schema,
+        present=False,
+    )
+
+    assert get_current_revision(latest_schema) == PRIORITY_REVISION
+
+    inspector = inspect(latest_schema)
+
+    tables = set(inspector.get_table_names())
+
+    assert tables == EXPECTED_TABLES | {"alembic_version"}
+
+    assert "priority" in get_application_columns(latest_schema)
+
+    # Existing unique constraints must survive.
+    interview_constraints = {
+        constraint["name"]
+        for constraint in inspector.get_unique_constraints(
+            "interviews",
+            schema="public",
+        )
+    }
+
+    assert "uq_interviews_application_round" in interview_constraints
+
+    company_constraints = {
+        constraint["name"]
+        for constraint in inspector.get_unique_constraints(
+            "companies",
+            schema="public",
+        )
+    }
+
+    assert "uq_companies_name" in company_constraints
+
+    assert get_database_enums(latest_schema) == EXPECTED_ENUMS
+
+
+# ==========================================
+# Test 19: Index migration can be reapplied
+# ==========================================
+
+
+def test_index_migration_can_be_reapplied(
+    migration_config,
+    latest_schema,
+):
+    command.downgrade(
+        migration_config,
+        PRIORITY_REVISION,
+    )
+
+    assert_optimization_indexes(
+        latest_schema,
+        present=False,
+    )
+
+    command.upgrade(
+        migration_config,
+        INDEX_REVISION,
+    )
+
+    assert_optimization_indexes(
+        latest_schema,
+        present=True,
+    )
+
+    assert get_current_revision(latest_schema) == INDEX_REVISION
+
+    # Verify database schema and ORM metadata agree.
+    command.check(migration_config)
+
+
+# ==========================================
+# Test 20: Index migration preserves existing data
+# ==========================================
+
+
+def test_index_migration_preserves_data(
+    migration_config,
+    priority_schema,
+):
+    application_id = insert_application(priority_schema)
+
+    # Create additional dependent records.
+    with priority_schema.begin() as connection:
+
+        connection.execute(
+            text("""
+                INSERT INTO application_status_history (
+                    application_id,
+                    old_status,
+                    new_status
+                )
+                VALUES (
+                    :application_id,
+                    NULL,
+                    'APPLIED'
+                )
+            """),
+            {"application_id": application_id},
+        )
+
+        connection.execute(
+            text("""
+                INSERT INTO interviews (
+                    application_id,
+                    round_number,
+                    interview_type,
+                    scheduled_at,
+                    duration_minutes
+                )
+                VALUES (
+                    :application_id,
+                    1,
+                    'TECHNICAL',
+                    CURRENT_TIMESTAMP + INTERVAL '1 day',
+                    60
+                )
+            """),
+            {"application_id": application_id},
+        )
+
+    def snapshot(engine):
+        data = {}
+
+        # EXPECTED_TABLES contains only the five
+        # known application table names.
+        with engine.connect() as connection:
+            for table_name in sorted(EXPECTED_TABLES):
+                rows = (
+                    connection.execute(
+                        text(f"SELECT * FROM {table_name} " "ORDER BY id")
+                    )
+                    .mappings()
+                    .all()
+                )
+
+                data[table_name] = [dict(row) for row in rows]
+
+        return data
+
+    before = snapshot(priority_schema)
+
+    # Confirm the snapshot contains meaningful data.
+    assert all(len(rows) == 1 for rows in before.values())
+
+    # Upgrade.
+    command.upgrade(
+        migration_config,
+        INDEX_REVISION,
+    )
+
+    assert_optimization_indexes(
+        priority_schema,
+        present=True,
+    )
+
+    assert snapshot(priority_schema) == before
+
+    # Downgrade.
+    command.downgrade(
+        migration_config,
+        PRIORITY_REVISION,
+    )
+
+    assert_optimization_indexes(
+        priority_schema,
+        present=False,
+    )
+
+    assert snapshot(priority_schema) == before
+
+    # Re-upgrade.
+    command.upgrade(
+        migration_config,
+        INDEX_REVISION,
+    )
+
+    assert_optimization_indexes(
+        priority_schema,
+        present=True,
+    )
+
+    assert snapshot(priority_schema) == before
+
+    assert get_current_revision(priority_schema) == INDEX_REVISION

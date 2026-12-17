@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, status, Depends
+from fastapi import APIRouter, HTTPException, status, Depends, Path
 from typing import Annotated
 from app.services.interview_service import InterviewService
 from app.dependencies import get_int_service
@@ -77,7 +77,7 @@ def create(
     status_code=status.HTTP_201_CREATED,
 )
 def schedule_interview(
-    app_id: int,
+    app_id: Annotated[int, Path(gt=0)],
     interview: ScheduleInterviewRequest,
     service: ServiceDep,
 ):

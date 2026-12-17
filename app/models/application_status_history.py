@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Integer, DateTime, Identity, text, ForeignKey
+from sqlalchemy import Integer, DateTime, Identity, text, ForeignKey, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import ENUM
 
@@ -15,7 +15,12 @@ if TYPE_CHECKING:
 
 class ApplicationStatusHistory(Base):
     __tablename__ = "application_status_history"
-
+    __table_args__ = (
+        Index(
+            "ix_application_status_history_application_id",
+            "application_id",
+        ),
+    )
     id: Mapped[int] = mapped_column(Integer, Identity(always=True), primary_key=True)
     application_id: Mapped[int] = mapped_column(
         Integer,
