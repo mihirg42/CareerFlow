@@ -1,3 +1,4 @@
+from app.schemas.application import ApplicationListQuery
 import pytest
 
 from sqlalchemy import select, func
@@ -43,7 +44,8 @@ def test_get_all(
 ):
     second = pg_app_repo.create(pg_application_payload)
 
-    applications = pg_app_repo.get_all()
+    applications, total = pg_app_repo.get_all(ApplicationListQuery())
+    assert total == 2
 
     assert [app["id"] for app in applications] == [
         pg_application["id"],
@@ -193,7 +195,7 @@ def test_application_user_isolation(
         user_id=other_user.id,
     )
 
-    assert other_repo.get_all() == []
+    assert other_repo.get_all(ApplicationListQuery()) == ([], 0)
 
     with pytest.raises(ApplicationNotFoundError):
         other_repo.get_by_id(pg_application["id"])

@@ -2,6 +2,7 @@ from app.schemas.application import (
     ApplicationCreate,
     ApplicationUpdate,
     ApplicationStatus,
+    ApplicationListQuery,
 )
 
 from app.exceptions import InvalidApplicationStatusTransitionError
@@ -41,8 +42,8 @@ class ApplicationService:
         self.repository = repository
         self.interview_repository = interview_repository
 
-    def get_all(self) -> list[dict]:
-        return self.repository.get_all()
+    def get_all(self, query: ApplicationListQuery) -> tuple[list[dict], int]:
+        return self.repository.get_all(query)
 
     def get_by_id(self, app_id: int) -> dict:
         return self.repository.get_by_id(app_id)

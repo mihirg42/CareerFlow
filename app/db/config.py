@@ -3,7 +3,7 @@ import os
 from dotenv import load_dotenv
 from sqlalchemy import URL
 
-load_dotenv()
+load_dotenv(override=True)
 
 
 def get_database_url() -> URL:

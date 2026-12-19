@@ -1,6 +1,15 @@
 from datetime import date, datetime
 from enum import Enum
-from pydantic import BaseModel, Field, HttpUrl, field_validator
+from typing import Self
+from math import ceil
+from pydantic import (
+    BaseModel,
+    Field,
+    HttpUrl,
+    field_validator,
+    model_validator,
+    computed_field,
+)
 
 
 class ApplicationStatus(str, Enum):
@@ -10,6 +19,19 @@ class ApplicationStatus(str, Enum):
     OFFERED = "OFFERED"
     REJECTED = "REJECTED"
     WITHDRAWN = "WITHDRAWN"
+
+
+class ApplicationSortField(str, Enum):
+    ID = "id"
+    APPLIED_DATE = "applied_date"
+    CREATED_AT = "created_at"
+    UPDATED_AT = "updated_at"
+    SALARY_EXPECTED = "salary_expected"
+
+
+class SortOrder(str, Enum):
+    ASC = "asc"
+    DESC = "desc"
 
 
 class ApplicationBase(BaseModel):
@@ -50,3 +72,63 @@ class ApplicationResponse(ApplicationBase):
     status: ApplicationStatus
     created_at: datetime
     updated_at: datetime
+
+
+class PaginatedApplicationResponse(BaseModel):
+    items: list[ApplicationResponse]
+    total: int = Field(ge=0)
+    page: int = Field(ge=1)
+    page_size: int = Field(ge=1, le=100)
+
+    @computed_field
+    @property
+    def total_pages(self) -> int:
+        return ceil(self.total / self.page_size)
+
+    @computed_field
+    @property
+    def has_next(self) -> bool:
+        return self.page < self.total_pages
+
+    @computed_field
+    @property
+    def has_previous(self) -> bool:
+        return self.page > 1 and self.total_pages > 0
+
+
+class ApplicationListQuery(BaseModel):
+    page: int = Field(default=1, ge=1)
+    page_size: int = Field(default=20, ge=1, le=100)
+
+    status: ApplicationStatus | None = None
+    company_id: int | None = Field(default=None, gt=0)
+
+    applied_from: date | None = None
+    applied_to: date | None = None
+
+    search: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=100,
+    )
+
+    sort_by: ApplicationSortField = ApplicationSortField.ID
+    sort_order: SortOrder = SortOrder.ASC
+
+    @field_validator("search", mode="before")
+    @classmethod
+    def strip_search(cls, value):
+        if isinstance(value, str):
+            return value.strip()
+        return value
+
+    @model_validator(mode="after")
+    def validate_date_range(self) -> Self:
+        if (
+            self.applied_from is not None
+            and self.applied_to is not None
+            and self.applied_from > self.applied_to
+        ):
+            raise ValueError("applied_from cannot be after applied_to")
+
+        return self

@@ -1,3 +1,4 @@
+from app.schemas.application import ApplicationListQuery
 from app.repositories.base import BaseApplicationRepository
 from app.schemas.application import (
     ApplicationCreate,
@@ -25,11 +26,11 @@ class FakeApplicationRepository(BaseApplicationRepository):
     def __init__(self):
         self.application = None
 
-    def get_all(self) -> list[dict]:
+    def get_all(self, query: ApplicationListQuery) -> tuple[list[dict], int]:
         if self.application is None:
-            return []
+            return [], 0
 
-        return [self.application.copy()]
+        return [self.application.copy()], 1
 
     def get_by_id(self, app_id: int) -> dict:
         if self.application is None or self.application["id"] != app_id:
@@ -83,7 +84,7 @@ def test_abstract_repository_instantiation():
 def test_incomplete_repository_instantiation():
     class TestRepository(BaseApplicationRepository):
 
-        def get_all(self) -> list[dict]: ...
+        def get_all(self, query: ApplicationListQuery) -> tuple[list[dict], int]: ...
 
         def get_by_id(self, app_id: int) -> dict: ...
 
@@ -106,7 +107,7 @@ def test_concrete_repository_implementation():
 
     assert issubclass(InMemoryApplicationRepository, BaseApplicationRepository)
 
-    assert repository.get_all() == []
+    assert repository.get_all(ApplicationListQuery()) == ([], 0)
 
 
 def test_service_with_fake_repository(application_data):
@@ -130,7 +131,7 @@ def test_service_with_fake_repository(application_data):
 
     service.delete(100)
 
-    assert service.get_all() == []
+    assert service.get_all(ApplicationListQuery()) == ([], 0)
 
 
 def test_fake_repository_dependency_override(application_data):

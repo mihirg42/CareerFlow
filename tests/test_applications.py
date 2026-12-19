@@ -17,7 +17,7 @@ def test_get_empty_applications(client):
     response = client.get("/applications")
 
     assert response.status_code == 200
-    assert response.json() == []
+    assert response.json()["items"] == []
 
 
 def test_create_application(client, application_data):
@@ -49,7 +49,7 @@ def test_get_all_applications(client, application_data, created_application):
 
     assert response.status_code == 200
 
-    data = response.json()
+    data = response.json()["items"]
 
     assert len(data) == 2
     assert {item["company_name"] for item in data} == {"Microsoft", "Google"}
@@ -283,10 +283,10 @@ def test_unique_ids(client, application_data):
     assert len(ids) == 100
     assert len(set(ids)) == 100
 
-    response = client.get("/applications")
+    response = client.get("/applications", params={"page_size": 100})
 
     assert response.status_code == 200
-    assert len(response.json()) == 100
+    assert len(response.json()["items"]) == 100
 
 
 def test_deleted_id_not_reused(client, application_data, created_application):

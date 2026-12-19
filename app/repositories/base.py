@@ -2,6 +2,7 @@ from app.schemas.application import (
     ApplicationCreate,
     ApplicationUpdate,
     ApplicationStatus,
+    ApplicationListQuery,
 )
 from app.schemas.interview import (
     InterviewCreate,
@@ -13,7 +14,7 @@ from abc import ABC, abstractmethod
 
 class BaseApplicationRepository(ABC):
     @abstractmethod
-    def get_all(self) -> list[dict]: ...
+    def get_all(self, query: ApplicationListQuery) -> tuple[list[dict], int]: ...
 
     @abstractmethod
     def get_by_id(self, app_id: int) -> dict: ...

@@ -1,3 +1,4 @@
+from app.schemas.application import ApplicationListQuery
 import pytest
 
 from app.schemas.application import (
@@ -16,8 +17,8 @@ def test_repository_isolation(application_data):
 
     repo1.create(ApplicationCreate(**application_data))
 
-    assert len(repo1.get_all()) == 1
-    assert repo2.get_all() == []
+    assert len(repo1.get_all(ApplicationListQuery())[0]) == 1
+    assert repo2.get_all(ApplicationListQuery()) == ([], 0)
 
 
 def test_create_returns_copy(app_repository, application_data):
@@ -44,7 +45,8 @@ def test_get_by_id_returns_copy(app_repository, application_data):
 def test_get_all_returns_copies(app_repository, application_data):
     result = app_repository.create(ApplicationCreate(**application_data))
 
-    applications = app_repository.get_all()
+    applications, total = app_repository.get_all(ApplicationListQuery())
+    assert total == 1
 
     applications[0]["company_name"] = "Modified Company"
     applications.clear()
@@ -52,7 +54,7 @@ def test_get_all_returns_copies(app_repository, application_data):
     saved = app_repository.get_by_id(result["id"])
 
     assert saved["company_name"] == "Microsoft"
-    assert len(app_repository.get_all()) == 1
+    assert len(app_repository.get_all(ApplicationListQuery())[0]) == 1
 
 
 def test_update_returns_copy(app_repository, application_data):

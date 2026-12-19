@@ -1,3 +1,4 @@
+from app.schemas.application import ApplicationListQuery
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -292,7 +293,8 @@ def test_application_listing_remains_ordered_and_scoped(
 
     second = pg_app_repo.create(second_payload)
 
-    applications = pg_app_repo.get_all()
+    applications, total = pg_app_repo.get_all(ApplicationListQuery())
+    assert total == 2
 
     application_ids = [application["id"] for application in applications]
 

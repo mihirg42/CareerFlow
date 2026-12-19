@@ -1,3 +1,4 @@
+from app.schemas.application import ApplicationListQuery
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -59,8 +60,8 @@ def test_services_with_separate_repositories(application_data):
     assert service1.repository is not service2.repository
     assert service1.interview_repository is not service2.interview_repository
 
-    assert len(service1.get_all()) == 1
-    assert service2.get_all() == []
+    assert len(service1.get_all(ApplicationListQuery())[0]) == 1
+    assert service2.get_all(ApplicationListQuery()) == ([], 0)
 
 
 # Test 4: Verify FastAPI dependency substitution

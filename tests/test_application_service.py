@@ -1,3 +1,4 @@
+from app.schemas.application import ApplicationListQuery
 import pytest
 
 from app.schemas.application import (
@@ -125,7 +126,8 @@ def test_service_get_all(app_service, application_data):
     app_service.create(ApplicationCreate(**application_data))
     app_service.create(ApplicationCreate(**application_data))
 
-    result = app_service.get_all()
+    result, total = app_service.get_all(ApplicationListQuery())
+    assert total == 2
 
     assert len(result) == 2
     assert {app["id"] for app in result} == {1, 2}

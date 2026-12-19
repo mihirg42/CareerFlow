@@ -1,0 +1,454 @@
+BEGIN
+CREATE TABLE
+INSERT 0 100000
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+ANALYZE
+=== Dataset verification ===
+ total_rows | users | companies 
+------------+-------+-----------
+     100000 |    10 |       100
+(1 row)
+
+   status    | count 
+-------------+-------
+ APPLIED     |  1667
+ INTERVIEW   |  1667
+ OFFERED     |  1667
+ REJECTED    |  1666
+ SHORTLISTED |  1667
+ WITHDRAWN   |  1666
+(6 rows)
+
+=== A: three consecutive pages (page size 10) ===
+Page 1
+ id 
+----
+  3
+ 13
+ 23
+ 33
+ 43
+ 53
+ 63
+ 73
+ 83
+ 93
+(10 rows)
+
+Page 2
+ id  
+-----
+ 103
+ 113
+ 123
+ 133
+ 143
+ 153
+ 163
+ 173
+ 183
+ 193
+(10 rows)
+
+Page 3
+ id  
+-----
+ 203
+ 213
+ 223
+ 233
+ 243
+ 253
+ 263
+ 273
+ 283
+ 293
+(10 rows)
+
+=== B/C: comparable pagination queries ===
+Cursor anchor: 79993
+ same_ids | offset_rows | cursor_rows | first_id | last_id 
+----------+-------------+-------------+----------+---------
+ t        |          20 |          20 |    80003 |   80193
+(1 row)
+
+Warm-up shallow
+                                                                        QUERY PLAN                                                                        
+----------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.29..8.24 rows=20 width=52) (actual time=0.008..0.021 rows=20 loops=1)
+   Buffers: local hit=2 read=2
+   ->  Index Scan using day13_applications_pkey on day13_applications  (cost=0.29..3884.29 rows=9773 width=52) (actual time=0.008..0.020 rows=20 loops=1)
+         Filter: (user_id = 42)
+         Rows Removed by Filter: 173
+         Buffers: local hit=2 read=2
+ Planning:
+   Buffers: shared hit=9
+ Planning Time: 0.063 ms
+ Execution Time: 0.027 ms
+(10 rows)
+
+Warm-up deep
+                                                                     QUERY PLAN                                                                      
+-----------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=1928.88..1928.93 rows=20 width=52) (actual time=3.308..3.310 rows=20 loops=1)
+   Buffers: local hit=5 read=1032
+   ->  Sort  (cost=1908.88..1933.31 rows=9773 width=52) (actual time=2.971..3.147 rows=8020 loops=1)
+         Sort Key: id
+         Sort Method: quicksort  Memory: 1683kB
+         Buffers: local hit=5 read=1032
+         ->  Bitmap Heap Scan on day13_applications  (cost=112.03..1261.20 rows=9773 width=52) (actual time=0.270..2.633 rows=10000 loops=1)
+               Recheck Cond: (user_id = 42)
+               Heap Blocks: exact=1027
+               Buffers: local hit=5 read=1032
+               ->  Bitmap Index Scan on ix_day13_user_id_status  (cost=0.00..109.59 rows=9773 width=0) (actual time=0.205..0.205 rows=10000 loops=1)
+                     Index Cond: (user_id = 42)
+                     Buffers: local read=10
+ Planning Time: 0.015 ms
+ Execution Time: 3.325 ms
+(15 rows)
+
+Warm-up cursor
+                                                                       QUERY PLAN                                                                        
+---------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.29..8.82 rows=20 width=52) (actual time=0.013..0.028 rows=20 loops=1)
+   Buffers: local hit=4 read=2
+   ->  Index Scan using day13_applications_pkey on day13_applications  (cost=0.29..846.45 rows=1985 width=52) (actual time=0.013..0.027 rows=20 loops=1)
+         Index Cond: (id > 79993)
+         Filter: (user_id = 42)
+         Rows Removed by Filter: 180
+         Buffers: local hit=4 read=2
+ Planning Time: 0.045 ms
+ Execution Time: 0.034 ms
+(9 rows)
+
+=== Run 1: B shallow OFFSET 0 ===
+                                                                        QUERY PLAN                                                                        
+----------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.29..8.24 rows=20 width=52) (actual time=0.005..0.015 rows=20 loops=1)
+   Buffers: local hit=3 read=1
+   ->  Index Scan using day13_applications_pkey on day13_applications  (cost=0.29..3884.29 rows=9773 width=52) (actual time=0.005..0.014 rows=20 loops=1)
+         Filter: (user_id = 42)
+         Rows Removed by Filter: 173
+         Buffers: local hit=3 read=1
+ Planning Time: 0.014 ms
+ Execution Time: 0.018 ms
+(8 rows)
+
+=== Run 1: B/C deep OFFSET 8000 ===
+                                                                     QUERY PLAN                                                                      
+-----------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=1928.88..1928.93 rows=20 width=52) (actual time=3.436..3.438 rows=20 loops=1)
+   Buffers: local hit=5 read=1032
+   ->  Sort  (cost=1908.88..1933.31 rows=9773 width=52) (actual time=3.090..3.271 rows=8020 loops=1)
+         Sort Key: id
+         Sort Method: quicksort  Memory: 1683kB
+         Buffers: local hit=5 read=1032
+         ->  Bitmap Heap Scan on day13_applications  (cost=112.03..1261.20 rows=9773 width=52) (actual time=0.298..2.741 rows=10000 loops=1)
+               Recheck Cond: (user_id = 42)
+               Heap Blocks: exact=1027
+               Buffers: local hit=5 read=1032
+               ->  Bitmap Index Scan on ix_day13_user_id_status  (cost=0.00..109.59 rows=9773 width=0) (actual time=0.226..0.226 rows=10000 loops=1)
+                     Index Cond: (user_id = 42)
+                     Buffers: local read=10
+ Planning Time: 0.014 ms
+ Execution Time: 3.449 ms
+(15 rows)
+
+=== Run 1: C cursor ===
+                                                                       QUERY PLAN                                                                        
+---------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.29..8.82 rows=20 width=52) (actual time=0.011..0.026 rows=20 loops=1)
+   Buffers: local hit=4 read=2
+   ->  Index Scan using day13_applications_pkey on day13_applications  (cost=0.29..846.45 rows=1985 width=52) (actual time=0.010..0.025 rows=20 loops=1)
+         Index Cond: (id > 79993)
+         Filter: (user_id = 42)
+         Rows Removed by Filter: 180
+         Buffers: local hit=4 read=2
+ Planning Time: 0.039 ms
+ Execution Time: 0.031 ms
+(9 rows)
+
+=== Run 2: C cursor ===
+                                                                       QUERY PLAN                                                                        
+---------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.29..8.82 rows=20 width=52) (actual time=0.003..0.015 rows=20 loops=1)
+   Buffers: local hit=6
+   ->  Index Scan using day13_applications_pkey on day13_applications  (cost=0.29..846.45 rows=1985 width=52) (actual time=0.003..0.014 rows=20 loops=1)
+         Index Cond: (id > 79993)
+         Filter: (user_id = 42)
+         Rows Removed by Filter: 180
+         Buffers: local hit=6
+ Planning Time: 0.014 ms
+ Execution Time: 0.018 ms
+(9 rows)
+
+=== Run 2: B/C deep OFFSET 8000 ===
+                                                                     QUERY PLAN                                                                      
+-----------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=1928.88..1928.93 rows=20 width=52) (actual time=3.240..3.242 rows=20 loops=1)
+   Buffers: local hit=5 read=1032
+   ->  Sort  (cost=1908.88..1933.31 rows=9773 width=52) (actual time=2.891..3.069 rows=8020 loops=1)
+         Sort Key: id
+         Sort Method: quicksort  Memory: 1683kB
+         Buffers: local hit=5 read=1032
+         ->  Bitmap Heap Scan on day13_applications  (cost=112.03..1261.20 rows=9773 width=52) (actual time=0.268..2.559 rows=10000 loops=1)
+               Recheck Cond: (user_id = 42)
+               Heap Blocks: exact=1027
+               Buffers: local hit=5 read=1032
+               ->  Bitmap Index Scan on ix_day13_user_id_status  (cost=0.00..109.59 rows=9773 width=0) (actual time=0.202..0.202 rows=10000 loops=1)
+                     Index Cond: (user_id = 42)
+                     Buffers: local read=10
+ Planning Time: 0.014 ms
+ Execution Time: 3.252 ms
+(15 rows)
+
+=== Run 2: B shallow OFFSET 0 ===
+                                                                        QUERY PLAN                                                                        
+----------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.29..8.24 rows=20 width=52) (actual time=0.015..0.027 rows=20 loops=1)
+   Buffers: local hit=1 read=3
+   ->  Index Scan using day13_applications_pkey on day13_applications  (cost=0.29..3884.29 rows=9773 width=52) (actual time=0.015..0.026 rows=20 loops=1)
+         Filter: (user_id = 42)
+         Rows Removed by Filter: 173
+         Buffers: local hit=1 read=3
+ Planning Time: 0.040 ms
+ Execution Time: 0.034 ms
+(8 rows)
+
+=== Run 3: B shallow OFFSET 0 ===
+                                                                        QUERY PLAN                                                                        
+----------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.29..8.24 rows=20 width=52) (actual time=0.002..0.012 rows=20 loops=1)
+   Buffers: local hit=4
+   ->  Index Scan using day13_applications_pkey on day13_applications  (cost=0.29..3884.29 rows=9773 width=52) (actual time=0.002..0.011 rows=20 loops=1)
+         Filter: (user_id = 42)
+         Rows Removed by Filter: 173
+         Buffers: local hit=4
+ Planning Time: 0.011 ms
+ Execution Time: 0.014 ms
+(8 rows)
+
+=== Run 3: B/C deep OFFSET 8000 ===
+                                                                     QUERY PLAN                                                                      
+-----------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=1928.88..1928.93 rows=20 width=52) (actual time=3.344..3.346 rows=20 loops=1)
+   Buffers: local hit=5 read=1032
+   ->  Sort  (cost=1908.88..1933.31 rows=9773 width=52) (actual time=2.997..3.178 rows=8020 loops=1)
+         Sort Key: id
+         Sort Method: quicksort  Memory: 1683kB
+         Buffers: local hit=5 read=1032
+         ->  Bitmap Heap Scan on day13_applications  (cost=112.03..1261.20 rows=9773 width=52) (actual time=0.275..2.649 rows=10000 loops=1)
+               Recheck Cond: (user_id = 42)
+               Heap Blocks: exact=1027
+               Buffers: local hit=5 read=1032
+               ->  Bitmap Index Scan on ix_day13_user_id_status  (cost=0.00..109.59 rows=9773 width=0) (actual time=0.207..0.207 rows=10000 loops=1)
+                     Index Cond: (user_id = 42)
+                     Buffers: local read=10
+ Planning Time: 0.013 ms
+ Execution Time: 3.356 ms
+(15 rows)
+
+=== Run 3: C cursor ===
+                                                                       QUERY PLAN                                                                        
+---------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.29..8.82 rows=20 width=52) (actual time=0.012..0.031 rows=20 loops=1)
+   Buffers: local hit=4 read=2
+   ->  Index Scan using day13_applications_pkey on day13_applications  (cost=0.29..846.45 rows=1985 width=52) (actual time=0.012..0.030 rows=20 loops=1)
+         Index Cond: (id > 79993)
+         Filter: (user_id = 42)
+         Rows Removed by Filter: 180
+         Buffers: local hit=4 read=2
+ Planning Time: 0.042 ms
+ Execution Time: 0.040 ms
+(9 rows)
+
+=== Run 4: C cursor ===
+                                                                       QUERY PLAN                                                                        
+---------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.29..8.82 rows=20 width=52) (actual time=0.003..0.016 rows=20 loops=1)
+   Buffers: local hit=6
+   ->  Index Scan using day13_applications_pkey on day13_applications  (cost=0.29..846.45 rows=1985 width=52) (actual time=0.003..0.015 rows=20 loops=1)
+         Index Cond: (id > 79993)
+         Filter: (user_id = 42)
+         Rows Removed by Filter: 180
+         Buffers: local hit=6
+ Planning Time: 0.014 ms
+ Execution Time: 0.019 ms
+(9 rows)
+
+=== Run 4: B/C deep OFFSET 8000 ===
+                                                                     QUERY PLAN                                                                      
+-----------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=1928.88..1928.93 rows=20 width=52) (actual time=3.272..3.274 rows=20 loops=1)
+   Buffers: local hit=5 read=1032
+   ->  Sort  (cost=1908.88..1933.31 rows=9773 width=52) (actual time=2.934..3.107 rows=8020 loops=1)
+         Sort Key: id
+         Sort Method: quicksort  Memory: 1683kB
+         Buffers: local hit=5 read=1032
+         ->  Bitmap Heap Scan on day13_applications  (cost=112.03..1261.20 rows=9773 width=52) (actual time=0.269..2.607 rows=10000 loops=1)
+               Recheck Cond: (user_id = 42)
+               Heap Blocks: exact=1027
+               Buffers: local hit=5 read=1032
+               ->  Bitmap Index Scan on ix_day13_user_id_status  (cost=0.00..109.59 rows=9773 width=0) (actual time=0.205..0.205 rows=10000 loops=1)
+                     Index Cond: (user_id = 42)
+                     Buffers: local read=10
+ Planning Time: 0.013 ms
+ Execution Time: 3.285 ms
+(15 rows)
+
+=== Run 4: B shallow OFFSET 0 ===
+                                                                        QUERY PLAN                                                                        
+----------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.29..8.24 rows=20 width=52) (actual time=0.015..0.028 rows=20 loops=1)
+   Buffers: local hit=3 read=1
+   ->  Index Scan using day13_applications_pkey on day13_applications  (cost=0.29..3884.29 rows=9773 width=52) (actual time=0.014..0.026 rows=20 loops=1)
+         Filter: (user_id = 42)
+         Rows Removed by Filter: 173
+         Buffers: local hit=3 read=1
+ Planning Time: 0.108 ms
+ Execution Time: 0.041 ms
+(8 rows)
+
+=== Run 5: B shallow OFFSET 0 ===
+                                                                        QUERY PLAN                                                                        
+----------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.29..8.24 rows=20 width=52) (actual time=0.006..0.019 rows=20 loops=1)
+   Buffers: local hit=4
+   ->  Index Scan using day13_applications_pkey on day13_applications  (cost=0.29..3884.29 rows=9773 width=52) (actual time=0.006..0.018 rows=20 loops=1)
+         Filter: (user_id = 42)
+         Rows Removed by Filter: 173
+         Buffers: local hit=4
+ Planning Time: 0.024 ms
+ Execution Time: 0.024 ms
+(8 rows)
+
+=== Run 5: B/C deep OFFSET 8000 ===
+                                                                     QUERY PLAN                                                                      
+-----------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=1928.88..1928.93 rows=20 width=52) (actual time=5.744..5.747 rows=20 loops=1)
+   Buffers: local hit=5 read=1032
+   ->  Sort  (cost=1908.88..1933.31 rows=9773 width=52) (actual time=5.301..5.531 rows=8020 loops=1)
+         Sort Key: id
+         Sort Method: quicksort  Memory: 1683kB
+         Buffers: local hit=5 read=1032
+         ->  Bitmap Heap Scan on day13_applications  (cost=112.03..1261.20 rows=9773 width=52) (actual time=0.435..4.544 rows=10000 loops=1)
+               Recheck Cond: (user_id = 42)
+               Heap Blocks: exact=1027
+               Buffers: local hit=5 read=1032
+               ->  Bitmap Index Scan on ix_day13_user_id_status  (cost=0.00..109.59 rows=9773 width=0) (actual time=0.298..0.298 rows=10000 loops=1)
+                     Index Cond: (user_id = 42)
+                     Buffers: local read=10
+ Planning Time: 0.022 ms
+ Execution Time: 5.765 ms
+(15 rows)
+
+=== Run 5: C cursor ===
+                                                                       QUERY PLAN                                                                        
+---------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.29..8.82 rows=20 width=52) (actual time=0.016..0.037 rows=20 loops=1)
+   Buffers: local hit=4 read=2
+   ->  Index Scan using day13_applications_pkey on day13_applications  (cost=0.29..846.45 rows=1985 width=52) (actual time=0.016..0.036 rows=20 loops=1)
+         Index Cond: (id > 79993)
+         Filter: (user_id = 42)
+         Rows Removed by Filter: 180
+         Buffers: local hit=4 read=2
+ Planning Time: 0.068 ms
+ Execution Time: 0.046 ms
+(9 rows)
+
+=== D: combined filtering and pagination ===
+  id   | status  | company_id | applied_date 
+-------+---------+------------+--------------
+ 42243 | APPLIED |          5 | 2026-12-06
+ 84243 | APPLIED |          5 | 2026-11-06
+ 36243 | APPLIED |          5 | 2026-08-28
+ 78243 | APPLIED |          5 | 2026-07-29
+ 30243 | APPLIED |          5 | 2026-05-20
+(5 rows)
+
+  id   | status  | company_id | applied_date 
+-------+---------+------------+--------------
+ 72243 | APPLIED |          5 | 2026-04-20
+ 24243 | APPLIED |          5 | 2026-02-09
+ 66243 | APPLIED |          5 | 2026-01-10
+ 18243 | APPLIED |          5 | 2025-11-01
+ 60243 | APPLIED |          5 | 2025-10-02
+(5 rows)
+
+=== E: nonunique sorting vs deterministic tie-breaker ===
+ applied_date | tied_rows 
+--------------+-----------
+ 2025-01-01   |        18
+(1 row)
+
+  id   | applied_date 
+-------+--------------
+ 43823 | 2025-01-01
+     3 | 2025-01-01
+ 43803 | 2025-01-01
+ 43813 | 2025-01-01
+    53 | 2025-01-01
+    23 | 2025-01-01
+    33 | 2025-01-01
+    13 | 2025-01-01
+    43 | 2025-01-01
+ 43833 | 2025-01-01
+(10 rows)
+
+  id   | applied_date 
+-------+--------------
+    53 | 2025-01-01
+     3 | 2025-01-01
+    23 | 2025-01-01
+ 43853 | 2025-01-01
+    33 | 2025-01-01
+ 43823 | 2025-01-01
+    13 | 2025-01-01
+ 43803 | 2025-01-01
+    63 | 2025-01-02
+   113 | 2025-01-02
+(10 rows)
+
+  id   | applied_date 
+-------+--------------
+     3 | 2025-01-01
+    13 | 2025-01-01
+    23 | 2025-01-01
+    33 | 2025-01-01
+    43 | 2025-01-01
+    53 | 2025-01-01
+ 43803 | 2025-01-01
+ 43813 | 2025-01-01
+ 43823 | 2025-01-01
+ 43833 | 2025-01-01
+(10 rows)
+
+  id   | applied_date 
+-------+--------------
+ 43843 | 2025-01-01
+ 43853 | 2025-01-01
+ 87603 | 2025-01-01
+ 87613 | 2025-01-01
+ 87623 | 2025-01-01
+ 87633 | 2025-01-01
+ 87643 | 2025-01-01
+ 87653 | 2025-01-01
+    63 | 2025-01-02
+    73 | 2025-01-02
+(10 rows)
+
+=== F: filtered count independent of pagination ===
+ total_matching 
+----------------
+             17
+(1 row)
+
+ page_items 
+------------
+          2
+(1 row)
+
+ROLLBACK
+=== Day 13 experiments finished ===

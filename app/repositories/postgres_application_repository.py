@@ -1,7 +1,7 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import select, or_, func
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy.dialects.postgresql import insert
 
@@ -17,6 +17,9 @@ from app.schemas.application import (
     ApplicationCreate,
     ApplicationUpdate,
     ApplicationStatus,
+    ApplicationListQuery,
+    ApplicationSortField,
+    SortOrder,
 )
 
 from app.exceptions import ApplicationNotFoundError
@@ -137,8 +140,44 @@ class PostgresApplicationRepository(BaseApplicationRepository):
         self.db.add(history)
         self.db.flush()
 
-    def get_all(self) -> list[dict]:
+    def get_all(self, query: ApplicationListQuery) -> tuple[list[dict], int]:
 
+        conditions = [Application.user_id == self.user_id]
+
+        if query.status is not None:
+            conditions.append(Application.status == query.status)
+
+        if query.company_id is not None:
+            conditions.append(Application.company_id == query.company_id)
+
+        if query.applied_from is not None:
+            conditions.append(Application.applied_date >= query.applied_from)
+
+        if query.applied_to is not None:
+            conditions.append(Application.applied_date <= query.applied_to)
+
+        if query.search is not None:
+            conditions.append(
+                or_(
+                    Application.job_title.icontains(
+                        query.search,
+                        autoescape=True,
+                    ),
+                    Application.company.has(
+                        Company.name.icontains(
+                            query.search,
+                            autoescape=True,
+                        )
+                    ),
+                )
+            )
+
+        # Count all matching records before pagination.
+        count_stmt = select(func.count()).select_from(Application).where(*conditions)
+
+        total = self.db.scalars(count_stmt).one()
+
+        # Retrieve application records.
         stmt = (
             select(Application)
             .options(
@@ -147,13 +186,36 @@ class PostgresApplicationRepository(BaseApplicationRepository):
                     innerjoin=True,
                 )
             )
-            .where(Application.user_id == self.user_id)
-            .order_by(Application.id)
+            .where(*conditions)
         )
+
+        # Dynamic sorting.
+        sort_column = getattr(Application, query.sort_by.value)
+
+        if query.sort_order == SortOrder.ASC:
+            sort_expression = sort_column.asc()
+            tie_breaker = Application.id.asc()
+        else:
+            sort_expression = sort_column.desc()
+            tie_breaker = Application.id.desc()
+
+        if query.sort_by == ApplicationSortField.SALARY_EXPECTED:
+            sort_expression = sort_expression.nulls_last()
+
+        stmt = stmt.order_by(sort_expression)
+
+        if query.sort_by != ApplicationSortField.ID:
+            stmt = stmt.order_by(tie_breaker)
+
+        # Pagination.
+        stmt = stmt.limit(query.page_size).offset(query.page_size * (query.page - 1))
 
         applications = self.db.scalars(stmt).all()
 
-        return [self._to_dict(application) for application in applications]
+        return (
+            [self._to_dict(application) for application in applications],
+            total,
+        )
 
     def get_by_id(self, app_id: int) -> dict:
 

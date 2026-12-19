@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, status, Depends
+from fastapi import APIRouter, HTTPException, status, Depends, Query
 from typing import Annotated
 from app.dependencies import get_app_service
 
@@ -7,6 +7,8 @@ from app.schemas.application import (
     ApplicationUpdate,
     ApplicationStatusUpdate,
     ApplicationResponse,
+    ApplicationListQuery,
+    PaginatedApplicationResponse,
 )
 
 from app.services.application_service import ApplicationService
@@ -21,13 +23,23 @@ router = APIRouter(prefix="/applications", tags=["Applications"])
 ServiceDep = Annotated[ApplicationService, Depends(get_app_service)]
 
 
-@router.get("", response_model=list[ApplicationResponse])
-def get_applications(service: ServiceDep):
-    return service.get_all()
+@router.get("", response_model=PaginatedApplicationResponse)
+def get_all(
+    service: ServiceDep,
+    query: Annotated[ApplicationListQuery, Query()],
+):
+    items, total = service.get_all(query)
+
+    return PaginatedApplicationResponse(
+        items=items,
+        total=total,
+        page=query.page,
+        page_size=query.page_size,
+    )
 
 
 @router.get("/{application_id}", response_model=ApplicationResponse)
-def get_application(application_id: int, service: ServiceDep):
+def get_by_id(application_id: int, service: ServiceDep):
     try:
         return service.get_by_id(application_id)
 
@@ -38,7 +50,7 @@ def get_application(application_id: int, service: ServiceDep):
 @router.post(
     "", response_model=ApplicationResponse, status_code=status.HTTP_201_CREATED
 )
-def create_application(
+def create(
     application: ApplicationCreate,
     service: ServiceDep,
 ):
@@ -46,7 +58,7 @@ def create_application(
 
 
 @router.put("/{application_id}", response_model=ApplicationResponse)
-def update_application(
+def update(
     application_id: int,
     application: ApplicationUpdate,
     service: ServiceDep,
@@ -62,7 +74,7 @@ def update_application(
 
 
 @router.patch("/{application_id}/status", response_model=ApplicationResponse)
-def update_application_status(
+def update_status(
     application_id: int,
     application: ApplicationStatusUpdate,
     service: ServiceDep,
@@ -78,7 +90,7 @@ def update_application_status(
 
 
 @router.delete("/{application_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_application(application_id: int, service: ServiceDep):
+def delete(application_id: int, service: ServiceDep):
     try:
         service.delete(application_id)
 
